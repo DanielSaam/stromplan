@@ -758,3 +758,87 @@ button.link {
     display: none;
   }
 }
+
+/* --- Druckansicht ------------------------------------------------------------------- */
+/* Blatt A4 quer (297 × 210 mm); der Plan füllt den bedruckbaren Bereich von 277 × 190 mm,
+   also 10 mm Rand wie in @page. */
+.print-view {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: #50555c;
+}
+.print-view[hidden] {
+  display: none;
+}
+.print-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.print-bar .hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.print-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: auto;
+}
+.print-sheet {
+  width: min(100%, calc((100vh - 120px) * 297 / 210));
+  aspect-ratio: 297 / 210;
+  container-type: size;
+  background: #fff;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.print-sheet svg {
+  display: block;
+  width: calc(100cqw * 277 / 297);
+  height: calc(100cqh * 190 / 210);
+}
+
+@media print {
+  body[data-print='plan'] > :not(.print-view) {
+    display: none;
+  }
+  body[data-print='plan'] .print-view {
+    position: static;
+    display: block;
+    background: none;
+  }
+  body[data-print='plan'] .print-bar {
+    display: none;
+  }
+  body[data-print='plan'] .print-stage {
+    display: block;
+    padding: 0;
+    overflow: visible;
+  }
+  body[data-print='plan'] .print-sheet {
+    width: auto;
+    aspect-ratio: auto;
+    container-type: normal;
+    box-shadow: none;
+    display: block;
+  }
+  /* wie beim normalen Druck: knapp unter 190 mm Höhe, damit keine Leerseite entsteht */
+  body[data-print='plan'] .print-sheet svg {
+    width: auto;
+    height: 188mm;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+}

@@ -76,6 +76,7 @@ function update() {
   const { plan, diagnostics, svg } = last;
 
   planEl.innerHTML = svg;
+  if (previewOpen()) $('print-sheet').innerHTML = svg;
   updateGutter(diagnostics);
   if (view === 'form') formView.render();
 
@@ -306,6 +307,32 @@ $('btn-new').addEventListener('click', () => {
 $('btn-save').addEventListener('click', () => download(`${fileBase()}.strom`, source.value, 'text/plain;charset=utf-8'));
 $('btn-svg').addEventListener('click', () => last && download(`${fileBase()}.svg`, last.svg, 'image/svg+xml'));
 $('btn-print').addEventListener('click', () => window.print());
+
+// --- Druckansicht ------------------------------------------------------------------------
+// Zeigt das Blatt (A4 quer) so, wie es gedruckt wird; Drucken von hier gibt nur den Plan aus.
+const previewOpen = () => !$('print-view').hidden;
+
+function openPreview() {
+  if (!last) return;
+  $('print-sheet').innerHTML = last.svg;
+  $('print-view').hidden = false;
+  document.body.dataset.print = 'plan';
+  $('pv-close').focus();
+}
+
+function closePreview() {
+  $('print-view').hidden = true;
+  delete document.body.dataset.print;
+  $('print-sheet').innerHTML = '';
+  $('btn-preview').focus();
+}
+
+$('btn-preview').addEventListener('click', openPreview);
+$('pv-close').addEventListener('click', closePreview);
+$('pv-print').addEventListener('click', () => window.print());
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && previewOpen()) closePreview();
+});
 $<HTMLInputElement>('file-open').addEventListener('change', async (ev) => {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -334,7 +361,7 @@ try {
   embedded = true;
 }
 if (embedded) {
-  for (const id of ['btn-save', 'btn-svg', 'btn-print']) {
+  for (const id of ['btn-save', 'btn-svg', 'btn-print', 'pv-print']) {
     const b = $<HTMLButtonElement>(id);
     b.disabled = true;
     b.title = 'In der eingebetteten Vorschau nicht verfügbar – App selbst hosten (npm run dev / npm run build)';

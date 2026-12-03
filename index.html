@@ -17,6 +17,7 @@
       <button id="btn-copy" type="button">Text kopieren</button>
       <button id="btn-save" type="button">Speichern (.strom)</button>
       <button id="btn-svg" type="button">SVG</button>
+      <button id="btn-preview" type="button">Druckansicht</button>
       <button id="btn-print" type="button" class="primary">Drucken / PDF</button>
     </header>
 
@@ -101,6 +102,16 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
         </div>
       </section>
     </main>
+    <div id="print-view" class="print-view" role="dialog" aria-label="Druckansicht" hidden>
+      <div class="print-bar">
+        <strong>Druckansicht</strong>
+        <span class="hint">A4 quer, nur der Plan. Im Druckdialog „Kopf- und Fußzeilen“ ausschalten.</span>
+        <div class="spacer"></div>
+        <button id="pv-print" type="button" class="primary">Drucken / PDF</button>
+        <button id="pv-close" type="button">Schließen</button>
+      </div>
+      <div class="print-stage"><div id="print-sheet" class="print-sheet"></div></div>
+    </div>
     <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>
   </body>
