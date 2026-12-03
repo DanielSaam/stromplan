@@ -59,6 +59,11 @@ button:hover,
 .button:hover {
   border-color: var(--accent);
 }
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--border);
+}
 button.primary {
   background: var(--accent);
   border-color: var(--accent);

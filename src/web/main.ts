@@ -190,6 +190,34 @@ $<HTMLInputElement>('file-open').addEventListener('change', async (ev) => {
   input.value = '';
 });
 
+$('btn-copy').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget as HTMLButtonElement;
+  try {
+    await navigator.clipboard.writeText(source.value);
+    btn.textContent = 'Kopiert ✓';
+  } catch {
+    source.focus();
+    source.select();
+    btn.textContent = 'Markiert, Strg+C';
+  }
+  setTimeout(() => (btn.textContent = 'Text kopieren'), 1500);
+});
+
+// Eingebettet (z.B. als Vorschau in einem sandboxed iframe) sind Downloads und Drucken meist gesperrt
+let embedded = false;
+try {
+  embedded = window.self !== window.top;
+} catch {
+  embedded = true;
+}
+if (embedded) {
+  for (const id of ['btn-save', 'btn-svg', 'btn-print']) {
+    const b = $<HTMLButtonElement>(id);
+    b.disabled = true;
+    b.title = 'In der eingebetteten Vorschau nicht verfügbar – App selbst hosten (npm run dev / npm run build)';
+  }
+}
+
 planEl.addEventListener('click', () => planEl.classList.toggle('zoom'));
 
 setSource(load() ?? example, false);
