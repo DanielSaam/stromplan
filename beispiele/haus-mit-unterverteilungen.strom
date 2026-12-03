@@ -1,0 +1,42 @@
+# Beispiel: Hauptverteilung im Keller mit zwei Unterverteilungen
+# Jede Zeile „verteiler“ beginnt einen neuen Verteiler. Ein Abgang mit nach "…" versorgt
+# diesen Verteiler; dessen Zuleitung wird aus dem Abgang übernommen.
+
+projekt "Zweifamilienhaus Muster"
+anlage "Musterweg 3, 12345 Musterstadt"
+auftraggeber "Familie Muster"
+bearbeiter "D. M."
+firma "Elektro Muster GmbH"
+datum 03.12.2026
+verlegeart C
+
+verteiler "HV Keller"
+zuleitung NYY-J 5x16 von "Zählerschrank" 50A
+hauptschalter 63A 3p
+üss typ 1+2
+
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Keller Steckdosen"          NYM-J 3x2,5 15m
+  ls B10 L2 "Keller Licht"               NYM-J 3x1,5 20m
+  ls B16 L3 "Heizung"                    NYM-J 3x2,5 6m 0,5kW
+
+ls B32 3p "UV Erdgeschoss"               NYM-J 5x10 12m nach "UV Erdgeschoss"
+ls B32 3p "UV Obergeschoss"              NYM-J 5x10 18m nach "UV Obergeschoss"
+
+verteiler "UV Erdgeschoss"
+hauptschalter 40A 3p
+
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Küche Arbeitsfläche"        NYM-J 3x2,5 10m 2kW
+  ls B16 3p "Herd"                       NYM-J 5x2,5 8m 7,5kW
+  ls B16 L2 "Steckdosen Wohnen"          NYM-J 3x2,5 20m
+  ls B10 L3 "Licht EG"                   NYM-J 3x1,5 20m
+
+verteiler "UV Obergeschoss"
+hauptschalter 40A 3p
+
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Steckdosen Schlafen"        NYM-J 3x2,5 15m
+  ls B16 L2 "Steckdosen Kinder"          NYM-J 3x2,5 18m
+  ls B10 L3 "Licht OG"                   NYM-J 3x1,5 22m
+rcbo B16 30mA typ A L2 "Bad"             NYM-J 3x2,5 10m 2kW

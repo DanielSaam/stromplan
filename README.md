@@ -106,7 +106,8 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 
 | Schlüsselwort | Beispiel |
 |---|---|
-| `projekt`, `verteiler`, `bearbeiter` | `verteiler "UV Erdgeschoss"` |
+| `projekt`, `bearbeiter` | `projekt "Einfamilienhaus Muster"` |
+| `verteiler` | `verteiler "UV Erdgeschoss"` (jede weitere Zeile `verteiler` beginnt einen neuen Verteiler, siehe unten) |
 | `anlage`, `auftraggeber`, `firma` | `anlage "Musterweg 1, 12345 Musterstadt"` (erscheinen im Schriftfeld) |
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
@@ -136,6 +137,37 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `ohne-rcd` | Stromkreis bewusst ohne RCD (unterdrückt die Warnung) |
 | `wallbox` | Ladepunkt (wird auch an „Wallbox“, „Ladestation“ … im Namen erkannt) |
 | `dc-erkennung` | Wallbox mit eingebauter 6-mA-DC-Fehlerstromerkennung |
+| `nach "UV OG"` | Abgang versorgt diesen Verteiler (siehe unten) |
+
+### Mehrere Verteiler
+
+Eine Datei kann mehrere Verteiler enthalten, z. B. eine Hauptverteilung mit Unterverteilungen
+(siehe [`beispiele/haus-mit-unterverteilungen.strom`](beispiele/haus-mit-unterverteilungen.strom)).
+Jede Zeile `verteiler "…"` beginnt einen neuen Verteiler; alles darunter gehört zu ihm. Projekt,
+Anlage, Auftraggeber, Bearbeiter, Firma, Datum, Verlegeart und `kreise je blatt` gelten für alle.
+
+```
+verteiler "HV Keller"
+zuleitung NYY-J 5x16 von "Zählerschrank" 50A
+hauptschalter 63A 3p
+ls B32 3p "UV Erdgeschoss" NYM-J 5x10 12m nach "UV Erdgeschoss"
+
+verteiler "UV Erdgeschoss"
+hauptschalter 40A 3p
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Küche" NYM-J 3x2,5
+```
+
+- Ein Abgang mit `nach "…"` versorgt diesen Verteiler. Dessen Zuleitung (Leitung, Vorsicherung,
+  Herkunft) wird aus dem Abgang übernommen; eine eigene `zuleitung` darf stehen bleiben und wird
+  gegen den Abgang geprüft. Im Plan stehen Verweise in beide Richtungen mit Blattnummer.
+- Die Leistung der Unterverteilung zählt in der Phasenbelastung des versorgenden Verteilers mit,
+  wenn am Abgang keine eigene Leistung steht.
+- BMK zählen je Verteiler ab `-Q1`/`-F1`.
+- Blätter: je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
+  Stückliste über alle Verteiler. Die Blattnummern laufen durch das ganze Projekt.
+- Ältere Dateien mit einem Verteiler gelten unverändert: Eine Zeile `verteiler` benennt den
+  laufenden Verteiler, solange er noch keinen Namen hat.
 
 ## Prüfungen
 
@@ -282,7 +314,6 @@ Der Ordner `.gitea/workflows/` ist absichtlich leer, damit Gitea den GitHub-Work
 
 ## Ideen für die nächsten Versionen
 
-- Mehrere Verteiler (Zählerschrank → UV EG → UV OG) mit Verweisen
 - Allpolige Darstellung (L1/L2/L3/N/PE einzeln)
 - Häufung und Umgebungstemperatur in der Querschnittsprüfung, Abschaltbedingung/Schleifenimpedanz
 - Automatische Phasenverteilung als Vorschlag

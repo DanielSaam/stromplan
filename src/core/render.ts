@@ -84,12 +84,23 @@ interface Column {
   x: number;
   cells: Partial<Record<(typeof ROWS)[number], string>>;
   name: string;
+  /** Verweis auf den versorgten Verteiler, unter dem Namen (fett) */
+  ref?: string[];
 }
 
-function circuitColumn(c: Circuit, x: number): Column {
+function circuitColumn(c: Circuit, x: number, refs?: PlanRefs): Column {
+  const target = refs?.targets?.get(c);
+  const name = c.name ?? target?.name ?? '';
+  let ref: string[] | undefined;
+  if (target) {
+    const sheet = target.sheet ? `Blatt ${target.sheet}` : '';
+    const same = name.trim().toLowerCase() === target.name.trim().toLowerCase();
+    ref = same ? [`→ ${sheet || target.name}`] : [`→ ${target.name}`, ...(sheet ? [sheet] : [])];
+  }
   return {
     x,
-    name: c.name ?? '',
+    name,
+    ref,
     cells: {
       BMK: c.bmk,
       Schutzorgan: (c.kind === 'rcbo' ? 'FI/LS ' : '') + protectionLabel(c).split(' ')[0],
@@ -197,6 +208,17 @@ export interface RenderOptions {
   date?: string;
   /** Gesamtzahl der Blätter im Schriftfeld (Plan + Listen); ohne Angabe nur die Planblätter */
   total?: number;
+  /** Blattnummer des ersten Planblatts (bei mehreren Verteilern laufen die Nummern durchs Projekt) */
+  first?: number;
+  /** Verweise zu anderen Verteilern */
+  refs?: PlanRefs;
+}
+
+/** Verweise zwischen Verteilern: Abgang → versorgter Verteiler, Zuleitung ← versorgender Abgang. */
+export interface PlanRefs {
+  targets?: Map<Circuit, { name: string; sheet?: number }>;
+  /** Text an der Zuleitung, z.B. „von HV Keller -F5, Blatt 2“ */
+  feedFrom?: string;
 }
 
 /** Verweise eines Planblatts auf andere Blätter (Blattnummern ab 1). */
@@ -213,17 +235,18 @@ interface Links {
 /** Alle Planblätter als vollständige SVGs (Blatt 1 bis n). */
 export function renderPlan(plan: Plan, opts: RenderOptions = {}): string[] {
   const pages = paginatePlan(plan);
+  const o = (opts.first ?? 1) - 1;
   // Blätter mit Abgängen an der Sammelschiene; nur zwischen diesen läuft die Schiene weiter
   const busPages = pages.map((p, i) => (p.some((x) => !x.continued) ? i : -1)).filter((i) => i >= 0);
   return pages.map((parts, i) => {
     const k = busPages.indexOf(i);
     const links: Links = {
-      busFrom: k > 0 ? busPages[k - 1] + 1 : undefined,
-      busTo: k >= 0 && k < busPages.length - 1 ? busPages[k + 1] + 1 : undefined,
-      subFrom: parts[0]?.continued ? i : undefined,
-      subTo: parts.at(-1)?.more ? i + 2 : undefined,
+      busFrom: k > 0 ? busPages[k - 1] + 1 + o : undefined,
+      busTo: k >= 0 && k < busPages.length - 1 ? busPages[k + 1] + 1 + o : undefined,
+      subFrom: parts[0]?.continued ? i + o : undefined,
+      subTo: parts.at(-1)?.more ? i + 2 + o : undefined,
     };
-    return renderPage(plan, parts, i, links, { date: opts.date, number: i + 1, total: opts.total ?? pages.length });
+    return renderPage(plan, parts, i, links, { date: opts.date, number: i + 1 + o, total: opts.total ?? pages.length + o, refs: opts.refs });
   });
 }
 
@@ -232,7 +255,8 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   return renderPlan(plan, opts)[0];
 }
 
-function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Links, info: { date?: string; number: number; total: number }): string {
+function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Links, info: { date?: string; number: number; total: number; refs?: PlanRefs }): string {
+  const refs = info.refs;
   const s = new Svg();
   const columns: Column[] = [];
   const drops: number[] = [];
@@ -293,7 +317,7 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
         children.forEach((c, i) => {
           const cx = first + COL * i;
           drawCircuit(s, c, cx, Y_SUB);
-          columns.push(circuitColumn(c, cx));
+          columns.push(circuitColumn(c, cx, refs));
         });
       } else {
         columns.push({ x: first, name: '', cells: {} });
@@ -304,7 +328,7 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
       col++;
       drops.push(x);
       drawCircuit(s, g, x, Y_BUS);
-      columns.push(circuitColumn(g, x));
+      columns.push(circuitColumn(g, x, refs));
     }
   }
 
@@ -315,7 +339,8 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
     if (feed?.cable) strokes(s, FEED_X, Y_FEED_TOP + 25, Math.min(feed.cable.cores, 5));
     const feedText: string[] = [];
     if (feed?.cable) feedText.push(`${feed.cable.type ? feed.cable.type + ' ' : ''}${feed.cable.cores}x${formatNumber(feed.cable.crossSection)}`);
-    if (feed?.source) feedText.push(`von ${feed.source}`);
+    if (refs?.feedFrom) feedText.push(refs.feedFrom);
+    else if (feed?.source) feedText.push(`von ${feed.source}`);
     if (feed?.fuse) feedText.push(`Vorsicherung ${formatNumber(feed.fuse)} A`);
     s.text(FEED_X + 12, Y_FEED_TOP - 6, 'Zuleitung', { size: 10, bold: true });
     feedText.forEach((t, i) => s.text(FEED_X + 12, Y_FEED_TOP + 8 + i * 12, t, { size: 9 }));
@@ -370,9 +395,11 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
       const v = c.cells[r];
       if (v) s.text(c.x, Y_TAB + i * ROW_H + 14, v, { size: r === 'BMK' ? 10 : 9, anchor: 'middle', bold: r === 'BMK' });
     });
-    const lines = wrap(c.name, 24, 4);
-    const x0 = c.x - ((lines.length - 1) * 13) / 2 + 4;
-    lines.forEach((l, i) => s.text(x0 + i * 13, tableBottom - 8, l, { size: 10, rotate: true }));
+    const ref = c.ref?.map((l) => wrap(l, 22, 1)[0]) ?? [];
+    const lines = wrap(c.name, 24, 4 - ref.length);
+    const all = [...lines, ...ref];
+    const x0 = c.x - ((all.length - 1) * 13) / 2 + 4;
+    all.forEach((l, i) => s.text(x0 + i * 13, tableBottom - 8, l, { size: 10, rotate: true, bold: i >= lines.length }));
   }
 
   // --- Blatt ------------------------------------------------------------------------

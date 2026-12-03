@@ -67,6 +67,11 @@ export function phaseLoads(plan: Plan): PhaseLoad[] {
       const l = loads[PHASES.indexOf(p)];
       l.circuits++;
       if (circuit.power) l.power += circuit.power / circuit.phases.length;
+      // Abgang zu einem anderen Verteiler ohne eigene Angabe: dessen Leistung je Phase
+      else if (circuit.supplyLoads) {
+        const s = circuit.supplyLoads;
+        l.power += circuit.phases.length === 3 ? s[PHASES.indexOf(p)] : (s[0] + s[1] + s[2]) / circuit.phases.length;
+      }
     }
   }
   return loads;
@@ -76,15 +81,22 @@ function a(n: number) {
   return `${formatNumber(n)} A`;
 }
 
-export function check(plan: Plan): Diagnostic[] {
+/** Prüft einen Verteiler. `plans` sind alle Verteiler des Projekts (für Prüfungen über Verteiler hinweg). */
+export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
   const d: Diagnostic[] = [];
   const circuits = allCircuits(plan);
   const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity);
 
   // --- Einspeisung -----------------------------------------------------------
   if (!plan.feed) {
-    d.push({ severity: 'hinweis', message: 'Keine Zuleitung angegeben' });
-  } else {
+    d.push({
+      severity: 'hinweis',
+      message:
+        plan.index > 0
+          ? `Keine Zuleitung angegeben. Wird der Verteiler aus einem anderen versorgt: dort beim Abgang nach "${plan.title ?? '…'}" ergänzen`
+          : 'Keine Zuleitung angegeben',
+    });
+  } else if (!plan.feed.derived) {
     const f = plan.feed;
     if (f.cable && f.fuse) {
       const iz = ampacity(f.cable.crossSection, plan.verlegeart, 3);
@@ -107,7 +119,24 @@ export function check(plan: Plan): Diagnostic[] {
       message: `Hauptschalter (${a(plan.mainSwitch.ratedCurrent)}) ist kleiner als die Vorsicherung (${a(plan.feed.fuse)}) und damit nicht gegen Überlast geschützt`,
     });
   }
-  if (!plan.groups.some((g) => g.kind === 'spd')) {
+  // ÜSS: in einem versorgten Verteiler genügt einer weiter vorne, solange die Leitung bis dort nicht länger als 10 m ist
+  let upstreamSpd: { plan: Plan; length: number } | undefined;
+  for (let p = plan, length = 0; p.supply; ) {
+    length += p.supply.circuit.length ?? 0;
+    p = plans[p.supply.plan] ?? p;
+    if (p.groups.some((g) => g.kind === 'spd')) {
+      upstreamSpd = { plan: p, length };
+      break;
+    }
+  }
+  if (!plan.groups.some((g) => g.kind === 'spd') && upstreamSpd) {
+    if (upstreamSpd.length > 10) {
+      d.push({
+        severity: 'hinweis',
+        message: `Kein Überspannungsschutz in diesem Verteiler; der ÜSS in „${upstreamSpd.plan.title}“ ist ${formatNumber(upstreamSpd.length)} m Leitung entfernt. Ab 10 m ist nach DIN VDE 0100-534 meist ein weiterer ÜSS Typ 2 nötig`,
+      });
+    }
+  } else if (!plan.groups.some((g) => g.kind === 'spd')) {
     d.push({ severity: 'hinweis', message: 'Kein Überspannungsschutz (ÜSS) geplant. In Neuanlagen ist er nach DIN VDE 0100-443/-534 in der Regel gefordert' });
   }
   if (!circuits.length) d.push({ severity: 'hinweis', message: 'Noch keine Stromkreise angelegt' });
@@ -184,7 +213,8 @@ export function check(plan: Plan): Diagnostic[] {
     const residual = c.kind === 'rcbo' ? c.residualCurrent! : rcd?.residualCurrent;
     const rcdType = c.kind === 'rcbo' ? c.rcdType : rcd?.rcdType;
     const protectedBy30 = residual !== undefined && residual <= 30;
-    if (!protectedBy30 && !c.flags.has('ohne-rcd')) {
+    // Abgänge zu einem anderen Verteiler: dort sitzen die RCDs der Endstromkreise
+    if (!protectedBy30 && !c.flags.has('ohne-rcd') && c.targetIndex === undefined) {
       d.push({
         severity: 'warnung',
         line: c.line,

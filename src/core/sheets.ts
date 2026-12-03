@@ -4,8 +4,8 @@
 import { MAX_UNBALANCE, phaseLoads } from './checks';
 import { billOfMaterials, circuitList, railLayout, spaceRequirement, TE_MM } from './lists';
 import type { Rail } from './lists';
-import { formatNumber } from './model';
-import type { Plan } from './model';
+import { allCircuits, formatNumber } from './model';
+import type { Circuit, Plan } from './model';
 import { paginatePlan, renderPlan } from './render';
 import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, textWidth, TITLE_GAP, titleTop, UNITS_PER_MM, wrap } from './svg';
 
@@ -362,36 +362,115 @@ function labelPages(plan: Plan): Svg[] {
   return paginate({ head: gap(0), rows: rails.map(railBlock) }, after);
 }
 
-/**
- * Alle Druckblätter: zuerst die Planblätter, danach Stromkreisliste, Stückliste (bei Bedarf mit Folgeblättern)
- * und die Beschriftungsstreifen für die Hutschienen.
- * Jedes Element ist ein vollständiges SVG.
- */
-export function renderAllSheets(plan: Plan, opts: SheetOptions = {}): { plan: string[]; all: string[] } {
-  const date = opts.date ?? '';
-  const lists: { kind: string; label?: string; physical?: boolean; pages: Svg[] }[] = [
-    { kind: 'Stromkreisliste', pages: circuitPages(plan) },
-    { kind: 'Stückliste', pages: bomPages(plan) },
-    { kind: 'Beschriftungsstreifen', label: 'Beschriftung', physical: true, pages: labelPages(plan) },
+/** Stückliste über alle Verteiler, mit der Aufteilung je Verteiler (zum Bestellen). */
+function totalBomPages(plans: Plan[]): Svg[] {
+  const rows = new Map<string, { count: number; te: number; per: Map<string, number> }>();
+  plans.forEach((p) => {
+    const name = p.title ?? `Verteiler ${p.index + 1}`;
+    for (const b of billOfMaterials(p)) {
+      const r = rows.get(b.description) ?? { count: 0, te: b.te, per: new Map<string, number>() };
+      r.count += b.count;
+      r.per.set(name, (r.per.get(name) ?? 0) + b.count);
+      rows.set(b.description, r);
+    }
+  });
+  const list = [...rows.entries()];
+  const te = list.reduce((sum, [, r]) => sum + r.count * r.te, 0);
+  const table = tableBlocks(
+    [
+      { head: 'Pos.', width: 60, align: 'end' },
+      { head: 'Anzahl', width: 80, align: 'end' },
+      { head: 'Gerät', width: 330, flex: true },
+      { head: 'davon je Verteiler', width: 330 },
+      { head: 'TE gesamt', width: 110, align: 'end' },
+    ],
+    [
+      ...list.map(([d, r], i) => ({
+        cells: [String(i + 1), String(r.count), d, [...r.per].map(([v, k]) => `${v}: ${k}`).join(', '), String(r.count * r.te)],
+      })),
+      ...(list.length ? [{ cells: ['', String(list.reduce((sum, [, r]) => sum + r.count, 0)), 'Summe', '', String(te)], bold: true, sum: true }] : []),
+    ],
+  );
+  const after: Block[] = [
+    gap(12),
+    note(`Alle ${plans.length} Verteiler zusammen. Richtwerte je Gerät, ohne Reserve, Klemmen, Gehäuse und Zubehör; den Platzbedarf je Verteiler zeigt dessen Stückliste.`),
   ];
-  const planCount = paginatePlan(plan).length;
-  const total = planCount + lists.reduce((n, l) => n + l.pages.length, 0);
-  const planSheets = renderPlan(plan, { date, total });
-  const out = [...planSheets];
-  for (const l of lists) {
-    l.pages.forEach((p, i) => {
-      const s = new Svg();
-      titleLine(s, l.kind, plan, i + 1, l.pages.length);
-      out.push(sheet(plan, date, { kind: l.kind, label: l.label, physical: l.physical, number: out.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...p.parts]));
-    });
-  }
-  return { plan: planSheets, all: out };
+  return paginate(table, after);
+}
+
+export interface ProjectSheets {
+  /** Alle Planblätter aller Verteiler */
+  plan: string[];
+  /** Alle Druckblätter in Druckreihenfolge */
+  all: string[];
+  /** Je Verteiler seine Planblätter und alle seine Blätter */
+  byPlan: { plan: string[]; all: string[] }[];
 }
 
 /**
- * Alle Druckblätter: Planblätter, danach Stromkreisliste, Stückliste (bei Bedarf mit Folgeblättern) und Beschriftungsstreifen.
- * Jedes Element ist ein vollständiges SVG.
+ * Alle Druckblätter eines Projekts. Je Verteiler: Planblätter, Stromkreisliste, Stückliste (bei Bedarf
+ * mit Folgeblättern) und Beschriftungsstreifen. Bei mehreren Verteilern folgt eine Gesamt-Stückliste.
+ * Die Blattnummern laufen durch das ganze Projekt. Jedes Element ist ein vollständiges SVG.
  */
-export function renderSheets(plan: Plan, opts: SheetOptions = {}): string[] {
-  return renderAllSheets(plan, opts).all;
+export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): ProjectSheets {
+  const all = Array.isArray(plans) ? plans : [plans];
+  const date = opts.date ?? '';
+  const parts = all.map((plan) => ({
+    plan,
+    pages: paginatePlan(plan),
+    lists: [
+      { kind: 'Stromkreisliste', pages: circuitPages(plan) },
+      { kind: 'Stückliste', pages: bomPages(plan) },
+      { kind: 'Beschriftungsstreifen', label: 'Beschriftung', physical: true, pages: labelPages(plan) },
+    ] as { kind: string; label?: string; physical?: boolean; pages: Svg[] }[],
+  }));
+  const totalBom = all.length > 1 ? totalBomPages(all) : [];
+  const first: number[] = [];
+  let next = 1;
+  for (const x of parts) {
+    first.push(next);
+    next += x.pages.length + x.lists.reduce((n, l) => n + l.pages.length, 0);
+  }
+  const total = next - 1 + totalBom.length;
+  const name = (p: Plan) => p.title ?? `Verteiler ${p.index + 1}`;
+  const sheetOf = (pi: number, c: Circuit) =>
+    first[pi] + Math.max(0, parts[pi].pages.findIndex((pg) => pg.some((pt) => pt.group === c || pt.children?.includes(c))));
+
+  const byPlan = parts.map((x, i) => {
+    const p = x.plan;
+    const targets = new Map<Circuit, { name: string; sheet?: number }>();
+    for (const { circuit } of allCircuits(p)) {
+      if (circuit.targetIndex !== undefined) targets.set(circuit, { name: name(all[circuit.targetIndex]), sheet: first[circuit.targetIndex] });
+    }
+    const sup = p.supply;
+    const feedFrom = sup ? `von ${name(all[sup.plan])} ${sup.circuit.bmk}, Blatt ${sheetOf(sup.plan, sup.circuit)}` : undefined;
+    const planSheets = renderPlan(p, { date, total, first: first[i], refs: { targets, feedFrom } });
+    const out = [...planSheets];
+    for (const l of x.lists) {
+      l.pages.forEach((pg, k) => {
+        const s = new Svg();
+        titleLine(s, l.kind, p, k + 1, l.pages.length);
+        out.push(
+          sheet(p, date, { kind: l.kind, label: l.label, physical: l.physical, number: first[i] + out.length, total }, SHEET_W, SHEET_H, [...s.parts, ...pg.parts]),
+        );
+      });
+    }
+    return { plan: planSheets, all: out };
+  });
+
+  const sheets = byPlan.flatMap((b) => b.all);
+  const project: Plan = { ...all[0], title: 'Alle Verteiler' };
+  totalBom.forEach((pg, k) => {
+    const s = new Svg();
+    titleLine(s, 'Stückliste gesamt', project, k + 1, totalBom.length);
+    sheets.push(sheet(project, date, { kind: 'Stückliste gesamt', label: 'Stückliste', number: sheets.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...pg.parts]));
+  });
+  return { plan: byPlan.flatMap((b) => b.plan), all: sheets, byPlan };
+}
+
+/**
+ * Alle Druckblätter (siehe renderAllSheets). Jedes Element ist ein vollständiges SVG.
+ */
+export function renderSheets(plans: Plan | Plan[], opts: SheetOptions = {}): string[] {
+  return renderAllSheets(plans, opts).all;
 }

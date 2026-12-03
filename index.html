@@ -61,11 +61,13 @@
 projekt "Einfamilienhaus Muster"
 anlage "Musterweg 1, 12345 Musterstadt"
 auftraggeber "Familie Muster"
-verteiler "UV Erdgeschoss"
 bearbeiter "D. M."
 firma "Elektro Muster GmbH"
 datum 03.12.2026
 verlegeart C          <i># A1, A2, B1, B2, C, E (Standard: C)</i>
+
+<b>Verteiler</b> (jede Zeile beginnt einen neuen)
+verteiler "UV Erdgeschoss"
 
 <b>Einspeisung</b>
 zuleitung NYM-J 5x10 von "Zählerschrank" 35A
@@ -91,11 +93,14 @@ verlegeart B2  Verlegeart nur für diesen Stromkreis
 ohne-rcd       bewusst ohne RCD
 wallbox        Ladepunkt (auch am Namen erkannt)
 dc-erkennung   Wallbox mit 6 mA DC-Erkennung
+nach "UV OG"   Abgang versorgt diesen Verteiler
+               (dessen Zuleitung entfällt dann)
 # …            Kommentar</pre>
         </details>
       </section>
 
       <section class="output-pane">
+        <div id="plan-pick" class="plan-pick" role="group" aria-label="Verteiler" hidden></div>
         <div id="plan" class="plan"></div>
         <div id="reports" class="reports">
           <section>
@@ -107,15 +112,15 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
             </p>
           </section>
           <section>
-            <h2>Phasenbelastung</h2>
+            <h2>Phasenbelastung <span class="rep-v"></span></h2>
             <table id="phases"></table>
           </section>
           <section class="wide">
-            <h2>Stromkreisliste</h2>
+            <h2>Stromkreisliste <span class="rep-v"></span></h2>
             <table id="circuits"></table>
           </section>
           <section class="wide">
-            <h2>Stückliste</h2>
+            <h2>Stückliste <span class="rep-v"></span></h2>
             <table id="bom"></table>
             <p id="space"></p>
           </section>

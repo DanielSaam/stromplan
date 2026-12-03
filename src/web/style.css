@@ -1203,3 +1203,92 @@ button.danger {
     display: none;
   }
 }
+
+/* --- Mehrere Verteiler ------------------------------------------------------------------ */
+.fv-dist {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  padding: 10px 12px 12px;
+}
+.fv-dist-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.fv-dist-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fv-dist-tabs button,
+.plan-pick button {
+  border-radius: 16px;
+  padding: 4px 12px;
+}
+.fv-dist-tabs button[aria-pressed='true'],
+.plan-pick button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.fv-dist-select {
+  display: none;
+  flex: 1;
+  min-width: 0;
+}
+.fv-dist-note {
+  margin-top: 8px;
+}
+.fv-dist-foot {
+  margin-top: 10px;
+  text-align: right;
+}
+button.link.danger {
+  color: #b3261e;
+  background: none;
+}
+.fv-derived .fv-main {
+  cursor: default;
+}
+.fv-derived .fv-tools {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+.plan-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.plan-pick[hidden] {
+  display: none;
+}
+/* Schmal: Auswahlliste statt Knöpfen, wenn es mehr als einen Verteiler gibt */
+@media (max-width: 760px) {
+  .fv-dist-select {
+    display: block;
+  }
+  .fv-dist-tabs:has(+ .fv-dist-select) {
+    display: none;
+  }
+  .fv-dist-bar .fv-meta-label {
+    flex-basis: 100%;
+  }
+  .plan-pick {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .plan-pick button {
+    flex: none;
+  }
+}
+@media print {
+  .plan-pick {
+    display: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import example from '../../beispiele/einfamilienhaus.strom?raw';
-import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, parse, phaseLoads, spaceRequirement } from '../core/index';
+import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, parse, phaseLoads, planAtLine, spaceRequirement } from '../core/index';
 import type { CompileResult, Diagnostic, EditResult } from '../core/index';
 import { FormView } from './form';
 import { remembered } from './person';
@@ -13,6 +13,8 @@ const source = $<HTMLTextAreaElement>('source');
 const gutter = $<HTMLPreElement>('gutter');
 const planEl = $<HTMLDivElement>('plan');
 let last: CompileResult | undefined;
+/** Gewählter Verteiler (Index im Projekt) für Formular, Planansicht und Listen */
+let current = 0;
 
 // localStorage kann in eingebetteten Umgebungen gesperrt sein
 function load(key: string): string | null {
@@ -41,8 +43,9 @@ function browserStorage(): KeyValueStore {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
 const store = new PlanStore(browserStorage(), (text) => {
-  const { plan } = parse(text);
-  return { name: planName(plan.project, plan.title), ...(plan.site ? { site: plan.site } : {}) };
+  const { plan, plans } = parse(text);
+  const name = planName(plan.project, plans.length > 1 ? `${plans.length} Verteiler` : plan.title);
+  return { name, ...(plan.site ? { site: plan.site } : {}) };
 });
 let currentId = '';
 
@@ -91,9 +94,12 @@ function update() {
   store.update(currentId, text);
   updatePlanSwitch();
   last = compile(text, { date: today() });
-  const { plan, diagnostics, planSheets, sheets } = last;
+  const { plans, diagnostics, planSheets, sheets } = last;
+  current = Math.min(current, plans.length - 1);
+  const plan = plans[current];
 
-  planEl.innerHTML = planSheets.join('');
+  planEl.innerHTML = last.byPlan[current].plan.join('');
+  renderPlanPick();
   if (previewOpen()) $('print-stage').innerHTML = previewSheets(planSheets);
   $('print-pages').innerHTML = sheets.map((s) => `<div class="print-page">${s}</div>`).join('');
   updateGutter(diagnostics);
@@ -120,6 +126,9 @@ function update() {
         `${d.line ? `<span class="line">Zeile ${d.line}</span>` : ''}<span>${esc(d.message)}</span></li>`,
     )
     .join('');
+
+  // Listen gelten für den gewählten Verteiler
+  document.querySelectorAll('.rep-v').forEach((el) => (el.textContent = plans.length > 1 ? `– ${plan.title ?? `Verteiler ${current + 1}`}` : ''));
 
   // Phasenbelastung
   const loads = phaseLoads(plan);
@@ -236,7 +245,31 @@ $('reports').addEventListener('click', (ev) => {
   if (li) focusLine(Number(li.dataset.line));
 });
 
+/** Verteiler über dem Plan wählen (nur bei mehreren Verteilern sichtbar) */
+const planPick = $('plan-pick');
+function renderPlanPick() {
+  const plans = last!.plans;
+  planPick.hidden = plans.length < 2;
+  if (plans.length < 2) return;
+  planPick.innerHTML = plans
+    .map((p) => `<button type="button" data-v="${p.index}" aria-pressed="${p.index === current}">${esc(p.title ?? `Verteiler ${p.index + 1}`)}</button>`)
+    .join('');
+}
+planPick.addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]');
+  if (b) selectPlan(Number(b.dataset.v));
+});
+
+function selectPlan(index: number, refresh = true) {
+  current = index;
+  if (refresh) update();
+}
+
 function focusLine(line: number) {
+  if (last) {
+    const p = planAtLine(last.plans, line);
+    if (p.index !== current) selectPlan(p.index);
+  }
   setPane('edit');
   if (view === 'form' && formView.has(line)) formView.open(line);
   else {
@@ -251,6 +284,8 @@ let view: View = load(VIEW_KEY) === 'text' ? 'text' : 'form';
 
 const formView = new FormView($('form-view'), {
   result: () => last!,
+  plan: () => last!.plans[Math.min(current, last!.plans.length - 1)],
+  select: (i, refresh) => selectPlan(i, refresh),
   source: () => source.value,
   apply: (edit: EditResult) => applySource(edit.source),
   showInText: (line) => {
@@ -356,6 +391,7 @@ function openPlan(id: string) {
   updateHistoryButtons();
   source.scrollTop = 0;
   formView.projectDataOpen = undefined;
+  current = 0;
   update();
 }
 

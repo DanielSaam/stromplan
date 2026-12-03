@@ -5,13 +5,19 @@
 //   B16 → Charakteristik + Nennstrom, 40A → Nennstrom, 30mA → Fehlerstrom, L1 → Phase,
 //   3p → Polzahl, NYM-J 3x2,5 → Leitung, 18m → Länge, 2kW → Leistung, -F3 → BMK, "…" → Bezeichnung
 
-import { DEFAULT_COLUMNS_PER_SHEET } from './model';
+import { allCircuits, DEFAULT_COLUMNS_PER_SHEET, formatNumber, PHASES } from './model';
 import type { Cable, Circuit, Diagnostic, Group, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from './model';
 
 export interface ParseResult {
+  /** Erster Verteiler (bei Dateien mit nur einem Verteiler: der ganze Plan) */
   plan: Plan;
+  /** Alle Verteiler des Projekts in Textreihenfolge, mindestens einer */
+  plans: Plan[];
   diagnostics: Diagnostic[];
 }
+
+/** Angaben, die für das ganze Projekt gelten, egal wo sie im Text stehen. */
+type ProjectFields = Pick<Plan, 'project' | 'author' | 'company' | 'site' | 'client' | 'date' | 'verlegeart' | 'columnsPerSheet'>;
 
 interface Token {
   text: string;
@@ -94,6 +100,7 @@ interface Attrs {
   strings: string[];
   verlegeart?: Verlegeart;
   source?: string;
+  target?: string;
   flags: Set<string>;
 }
 
@@ -111,6 +118,8 @@ function parseAttrs(tokens: Token[], line: number, diags: Diagnostic[]): Attrs {
     const lower = s.toLowerCase();
     if (lower === 'von' && toks[i + 1]) {
       a.source = toks[++i].text;
+    } else if (lower === 'nach' && toks[i + 1]) {
+      a.target = toks[++i].text;
     } else if ((lower === 'verlegeart' || lower === 'va') && toks[i + 1]) {
       const v = toks[++i].text.toUpperCase() as Verlegeart;
       if (VERLEGEARTEN.includes(v)) a.verlegeart = v;
@@ -164,7 +173,7 @@ function rcdType(a: Attrs, line: number, diags: Diagnostic[]): RcdType {
 function warnUnused(a: Attrs, line: number, diags: Diagnostic[], allowed: (keyof Attrs)[], what: string) {
   const labels: Partial<Record<keyof Attrs, string>> = {
     characteristic: 'Charakteristik', residual: 'Fehlerstrom', typ: 'Typ', cable: 'Leitung', length: 'Länge',
-    power: 'Leistung', verlegeart: 'Verlegeart', source: 'Herkunft (von)', poles: 'Polzahl',
+    power: 'Leistung', verlegeart: 'Verlegeart', source: 'Herkunft (von)', target: 'Versorgter Verteiler (nach)', poles: 'Polzahl',
   };
   for (const k of Object.keys(labels) as (keyof Attrs)[]) {
     if (!allowed.includes(k) && a[k] !== undefined) {
@@ -178,7 +187,7 @@ function warnUnused(a: Attrs, line: number, diags: Diagnostic[], allowed: (keyof
 }
 
 function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagnostic[]): Circuit {
-  warnUnused(a, line, diags, ['characteristic', 'currents', 'residual', 'typ', 'phases', 'poles', 'cable', 'length', 'power', 'bmk', 'strings', 'verlegeart', 'flags'], kind);
+  warnUnused(a, line, diags, ['characteristic', 'currents', 'residual', 'typ', 'phases', 'poles', 'cable', 'length', 'power', 'bmk', 'strings', 'verlegeart', 'flags', 'target'], kind);
   let characteristic = a.characteristic;
   let current = a.current;
   if (!characteristic) {
@@ -218,6 +227,7 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
     power: a.power,
     verlegeart: a.verlegeart,
     flags: a.flags,
+    ...(a.target !== undefined ? { target: a.target } : {}),
     line,
   };
   if (kind === 'rcbo') {
@@ -232,7 +242,12 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
 
 export function parse(source: string): ParseResult {
   const diags: Diagnostic[] = [];
-  const plan: Plan = { verlegeart: 'C', groups: [], headerLines: {} };
+  const project: ProjectFields = { verlegeart: 'C' };
+  const projectLines: Plan['headerLines'] = {};
+  const newPlan = (): Plan => ({ index: plans.length, lastLine: 0, verlegeart: 'C', groups: [], headerLines: {} });
+  const plans: Plan[] = [];
+  let plan = newPlan();
+  plans.push(plan);
   const lines = source.split(/\r?\n/);
   let currentRcd: Rcd | undefined;
   let rcdIndent = -1;
@@ -255,45 +270,58 @@ export function parse(source: string): ParseResult {
       diags.push({ severity: 'fehler', line, message: 'Eingerückte Zeile ohne übergeordneten RCD' });
     }
 
+    // Projektangaben gehören zu keinem Verteiler; alles andere zum zuletzt begonnenen
+    if (!PROJECT_KEYWORDS.has(keyword)) {
+      // Eine Zeile „verteiler“ beginnt einen neuen Verteiler, wenn der laufende schon einen Namen hat.
+      // Ohne Namen benennt sie den laufenden (so bleiben ältere Dateien mit einem Verteiler gültig).
+      if (keyword === 'verteiler' && plan.headerLines.verteiler !== undefined) {
+        plan = newPlan();
+        plans.push(plan);
+      }
+      plan.lastLine = line;
+    }
+
     switch (keyword) {
       case 'verteiler':
         warnUnused(a, line, diags, ['strings'], keyword);
         plan.title = a.strings[0];
         plan.headerLines.verteiler = line;
+        plan.line = line;
+        if (!plan.title) diags.push({ severity: 'warnung', line, message: 'Name des Verteilers fehlt, z.B. verteiler "UV Obergeschoss"' });
         break;
       case 'projekt':
         warnUnused(a, line, diags, ['strings'], keyword);
-        plan.project = a.strings[0];
-        plan.headerLines.projekt = line;
+        project.project = a.strings[0];
+        projectLines.projekt = line;
         break;
       case 'bearbeiter':
         warnUnused(a, line, diags, ['strings'], keyword);
-        plan.author = a.strings[0];
-        plan.headerLines.bearbeiter = line;
+        project.author = a.strings[0];
+        projectLines.bearbeiter = line;
         break;
       case 'anlage':
         warnUnused(a, line, diags, ['strings'], keyword);
-        plan.site = a.strings[0];
-        plan.headerLines.anlage = line;
+        project.site = a.strings[0];
+        projectLines.anlage = line;
         break;
       case 'auftraggeber':
         warnUnused(a, line, diags, ['strings'], keyword);
-        plan.client = a.strings[0];
-        plan.headerLines.auftraggeber = line;
+        project.client = a.strings[0];
+        projectLines.auftraggeber = line;
         break;
       case 'firma':
         warnUnused(a, line, diags, ['strings'], keyword);
-        plan.company = a.strings[0];
-        plan.headerLines.firma = line;
+        project.company = a.strings[0];
+        projectLines.firma = line;
         break;
       case 'datum':
-        plan.date = tokens.map((t) => t.text).join(' ');
-        plan.headerLines.datum = line;
+        project.date = tokens.map((t) => t.text).join(' ');
+        projectLines.datum = line;
         break;
       case 'verlegeart': {
         const v = tokens[0]?.text.toUpperCase() as Verlegeart;
-        plan.headerLines.verlegeart = line;
-        if (VERLEGEARTEN.includes(v)) plan.verlegeart = v;
+        projectLines.verlegeart = line;
+        if (VERLEGEARTEN.includes(v)) project.verlegeart = v;
         else diags.push({ severity: 'fehler', line, message: `Unbekannte Verlegeart (möglich: ${VERLEGEARTEN.join(', ')})` });
         break;
       }
@@ -306,7 +334,7 @@ export function parse(source: string): ParseResult {
         } else if (n < 1) {
           diags.push({ severity: 'fehler', line, message: 'Es muss mindestens ein Stromkreis auf ein Blatt passen' });
         } else {
-          plan.columnsPerSheet = n;
+          project.columnsPerSheet = n;
           if (n > DEFAULT_COLUMNS_PER_SHEET) {
             diags.push({
               severity: 'hinweis',
@@ -400,8 +428,109 @@ export function parse(source: string): ParseResult {
     }
   });
 
-  assignBmk(plan, diags);
-  return { plan, diagnostics: diags };
+  for (const p of plans) {
+    Object.assign(p, project);
+    if (plans[1]?.line !== undefined) p.secondLine = plans[1].line;
+    p.headerLines = { ...projectLines, ...(p.line !== undefined ? { verteiler: p.line } : {}) };
+    assignBmk(p, diags);
+  }
+  link(plans, diags);
+  return { plan: plans[0], plans, diagnostics: diags };
+}
+
+const PROJECT_KEYWORDS = new Set(['projekt', 'anlage', 'auftraggeber', 'bearbeiter', 'firma', 'datum', 'verlegeart', 'kreise']);
+
+const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * Verknüpft Abgänge mit `nach "…"` mit dem versorgten Verteiler: Dieser bekommt seine Zuleitung
+ * aus dem Abgang (wenn er keine eigene hat), und dessen Leistung zählt im versorgenden Verteiler mit.
+ */
+function link(plans: Plan[], diags: Diagnostic[]) {
+  const byName = new Map<string, Plan>();
+  for (const p of plans) {
+    if (!p.title) continue;
+    const k = nameKey(p.title);
+    const other = byName.get(k);
+    if (other) diags.push({ severity: 'fehler', line: p.line, message: `Verteiler „${p.title}“ gibt es schon (Zeile ${other.line})` });
+    else byName.set(k, p);
+  }
+  for (const p of plans) {
+    for (const { circuit: c } of allCircuits(p)) {
+      if (c.target === undefined) continue;
+      const t = byName.get(nameKey(c.target));
+      if (!t) {
+        const known = plans.filter((x) => x !== p && x.title).map((x) => `„${x.title}“`);
+        diags.push({ severity: 'fehler', line: c.line, message: `Verteiler „${c.target}“ gibt es nicht${known.length ? ` (vorhanden: ${known.join(', ')})` : ''}` });
+      } else if (t === p) {
+        diags.push({ severity: 'fehler', line: c.line, message: 'Ein Abgang kann nicht den eigenen Verteiler versorgen' });
+      } else if (t.supply) {
+        diags.push({ severity: 'fehler', line: c.line, message: `„${t.title}“ wird schon von ${plans[t.supply.plan].title} ${t.supply.circuit.bmk} (Zeile ${t.supply.circuit.line}) versorgt` });
+      } else {
+        t.supply = { plan: p.index, circuit: c };
+        c.targetIndex = t.index;
+      }
+    }
+  }
+  // Ringe (A versorgt B, B versorgt A) auflösen
+  for (const p of plans) {
+    const seen = new Set<Plan>([p]);
+    let up = p.supply ? plans[p.supply.plan] : undefined;
+    while (up && !seen.has(up)) {
+      seen.add(up);
+      up = up.supply ? plans[up.supply.plan] : undefined;
+    }
+    if (up === p && p.supply) {
+      const c = p.supply.circuit;
+      diags.push({ severity: 'fehler', line: c.line, message: `Ring: „${p.title}“ würde sich über andere Verteiler selbst versorgen` });
+      delete c.targetIndex;
+      delete p.supply;
+    }
+  }
+  for (const p of plans) {
+    if (!p.supply) continue;
+    const c = p.supply.circuit;
+    const from = plans[p.supply.plan];
+    if (!p.feed) {
+      p.feed = { cable: c.cable, fuse: c.ratedCurrent, source: [from.title, c.bmk].filter(Boolean).join(' '), line: c.line, derived: true };
+      continue;
+    }
+    const f = p.feed;
+    const label = `${from.title} ${c.bmk}`;
+    if (f.cable && c.cable && (f.cable.cores !== c.cable.cores || f.cable.crossSection !== c.cable.crossSection)) {
+      diags.push({ severity: 'warnung', line: f.line, message: `Zuleitung passt nicht zur Leitung am Abgang ${label} (${c.cable.cores}x${formatNumber(c.cable.crossSection)}). Die Zeile kann entfallen, dann gilt der Abgang` });
+    }
+    if (f.fuse !== undefined && f.fuse !== c.ratedCurrent) {
+      diags.push({ severity: 'warnung', line: f.line, message: `Vorsicherung ${formatNumber(f.fuse)} A passt nicht zum Abgang ${label} (${formatNumber(c.ratedCurrent)} A)` });
+    }
+  }
+  // Leistung je Phase der versorgten Verteiler, von unten nach oben
+  const done = new Map<Plan, [number, number, number]>();
+  const loadsOf = (p: Plan): [number, number, number] => {
+    const known = done.get(p);
+    if (known) return known;
+    const sum: [number, number, number] = [0, 0, 0];
+    done.set(p, sum);
+    for (const { circuit: c } of allCircuits(p)) {
+      if (c.targetIndex !== undefined) {
+        c.supplyLoads = [...loadsOf(plans[c.targetIndex])];
+        if (c.power === undefined) {
+          const total = c.supplyLoads.reduce((a, b) => a + b, 0);
+          if (c.phases.length === 3) c.supplyLoads.forEach((w, i) => (sum[i] += w));
+          else c.phases.forEach((ph) => (sum[PHASES.indexOf(ph)] += total / c.phases.length));
+        }
+        else c.phases.forEach((ph) => (sum[PHASES.indexOf(ph)] += c.power! / c.phases.length));
+      } else if (c.power) c.phases.forEach((ph) => (sum[PHASES.indexOf(ph)] += c.power! / c.phases.length));
+    }
+    return sum;
+  };
+  plans.forEach(loadsOf);
+}
+
+/** Verteiler, zu dem eine Zeile gehört (Projektangaben: der erste). */
+export function planAtLine(plans: Plan[], line: number): Plan {
+  for (let i = plans.length - 1; i > 0; i--) if (plans[i].line !== undefined && plans[i].line! <= line) return plans[i];
+  return plans[0];
 }
 
 /** Vergibt fehlende Betriebsmittelkennzeichen fortlaufend; selbst vergebene werden übersprungen. */

@@ -6,6 +6,7 @@
 import { phaseLoads } from './checks';
 import type { Circuit, Group, HeaderKey, Phase, Plan, Rcd } from './model';
 import { splitComment } from './parser';
+import { allCircuits } from './model';
 import { circuitLine, headerLine } from './serialize';
 
 export interface EditResult {
@@ -53,10 +54,17 @@ function lastContentLine(lines: string[]): number {
   return 0;
 }
 
-/** Hängt eine neue Gruppe (ÜSS, RCD mit Stromkreisen, RCBO, LS) am Ende an. */
-export function appendGroup(src: string, groupLines: string[]): EditResult {
+/**
+ * Hängt eine neue Gruppe (ÜSS, RCD mit Stromkreisen, RCBO, LS) am Ende an. Mit `after` (letzte Zeile
+ * eines Verteilers) landet sie am Ende dieses Verteilers statt am Ende des Textes.
+ */
+export function appendGroup(src: string, groupLines: string[], after?: number): EditResult {
   const lines = split(src);
   const last = lastContentLine(lines);
+  if (after !== undefined && after > 0 && after < last) {
+    lines.splice(after, 0, '', ...groupLines);
+    return { source: lines.join('\n'), line: after + 2 };
+  }
   lines.length = last;
   const block = last ? ['', ...groupLines] : groupLines;
   lines.push(...block, '');
@@ -90,7 +98,10 @@ export function setHeader(src: string, plan: Plan, key: HeaderKey, value: string
     return replaceLine(src, existing, headerLine(key, value.trim()));
   }
   if (!value.trim()) return { source: src };
-  const known = Object.values(plan.headerLines);
+  // Projektangaben gehören zu den Kopfzeilen am Anfang, nicht hinter den Namen eines späteren Verteilers
+  const known = Object.entries(plan.headerLines)
+    .filter(([k, l]) => (k !== 'verteiler' || plan.index === 0) && (plan.secondLine === undefined || l < plan.secondLine))
+    .map(([, l]) => l);
   let after = known.length ? Math.max(...known) : 0;
   if (!known.length) {
     // nach einleitenden Kommentaren einfügen
@@ -102,7 +113,8 @@ export function setHeader(src: string, plan: Plan, key: HeaderKey, value: string
 
 /** Zeile, nach der Einspeisungs-Elemente (Zuleitung, Hauptschalter, ÜSS) eingefügt werden. */
 export function feedInsertPoint(plan: Plan): number {
-  const candidates = [plan.mainSwitch?.line, plan.feed?.line, ...Object.values(plan.headerLines)].filter((x): x is number => !!x);
+  const own = plan.index === 0 ? Object.values(plan.headerLines) : [plan.line];
+  const candidates = [plan.mainSwitch?.line, plan.feed?.derived ? undefined : plan.feed?.line, ...own].filter((x): x is number => !!x);
   const firstGroup = plan.groups[0]?.line;
   let after = candidates.length ? Math.max(...candidates) : 0;
   if (firstGroup !== undefined && after >= firstGroup) after = firstGroup - 1;
@@ -169,4 +181,80 @@ export function moveCircuit(src: string, plan: Plan, c: Circuit, target: Rcd | u
   lines.splice(removeAt, 1);
   const line = after + 1 - (c.line <= after ? 1 : 0);
   return { source: lines.join('\n'), line };
+}
+
+// --- Mehrere Verteiler ------------------------------------------------------------------
+
+const sameName = (a: string | undefined, b: string | undefined) =>
+  a !== undefined && b !== undefined && a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Freier Name für einen neuen Verteiler: „UV 2“, „UV 3“ … */
+export function newDistributorName(plans: Plan[]): string {
+  for (let i = plans.length + 1; ; i++) {
+    const name = `UV ${i}`;
+    if (!plans.some((p) => sameName(p.title, name))) return name;
+  }
+}
+
+/**
+ * Legt einen neuen Verteiler am Ende an (mit Hauptschalter und einem RCD mit einem Stromkreis).
+ * Hat der erste Verteiler noch keinen Namen, bekommt er einen; sonst würde die neue Zeile
+ * „verteiler“ nur ihn benennen. `line` ist die Zeile des neuen Verteilers.
+ */
+export function addDistributor(src: string, plans: Plan[], name: string, firstLines: string[]): EditResult {
+  const block = [`verteiler "${name.replace(/"/g, "'")}"`, ...firstLines];
+  let r = appendGroup(src, block);
+  if (plans[0].line === undefined) {
+    const first = setHeader(r.source, plans[0], 'verteiler', plans.length === 1 && name !== 'HV' ? 'HV' : 'Verteiler 1');
+    r = { source: first.source, line: r.line! + 1 };
+  }
+  return r;
+}
+
+/**
+ * Entfernt einen Verteiler: seine Zeile „verteiler“, Zuleitung, Hauptschalter und alle Gruppen.
+ * Projektangaben, die dazwischen stehen, bleiben. Abgänge, die ihn versorgt haben, verlieren das „nach“.
+ */
+export function deleteDistributor(src: string, plans: Plan[], plan: Plan): EditResult {
+  let out = src;
+  for (const p of plans) {
+    if (p === plan) continue;
+    for (const { circuit: c, rcd } of allCircuits(p)) {
+      if (c.targetIndex === plan.index || (c.target !== undefined && sameName(c.target, plan.title))) {
+        out = replaceLine(out, c.line, circuitLine({ ...c, target: undefined }, rcd)).source;
+      }
+    }
+  }
+  const remove = new Set<number>();
+  if (plan.line !== undefined) remove.add(plan.line);
+  if (plan.feed && !plan.feed.derived) remove.add(plan.feed.line);
+  if (plan.mainSwitch) remove.add(plan.mainSwitch.line);
+  for (const g of plan.groups) {
+    const [a, b] = blockRange(g);
+    for (let l = a; l <= b; l++) remove.add(l);
+  }
+  const lines = split(out);
+  const kept: string[] = [];
+  lines.forEach((l, i) => {
+    if (remove.has(i + 1)) return;
+    // keine doppelten Leerzeilen zurücklassen
+    if (!l.trim() && kept.length && !kept[kept.length - 1].trim()) return;
+    kept.push(l);
+  });
+  while (kept.length > 1 && !kept[kept.length - 1].trim() && !kept[kept.length - 2].trim()) kept.pop();
+  return { source: kept.join('\n') };
+}
+
+/** Benennt einen Verteiler um und ändert die Abgänge mit, die ihn versorgen. */
+export function renameDistributor(src: string, plans: Plan[], plan: Plan, name: string): EditResult {
+  const value = name.trim();
+  // Bei mehreren Verteilern muss jeder seinen Namen behalten, sonst verschmilzt er mit dem vorigen
+  if (!value && plans.length > 1) return { source: src };
+  let out = src;
+  for (const p of plans) {
+    for (const { circuit: c, rcd } of allCircuits(p)) {
+      if (c.targetIndex === plan.index) out = replaceLine(out, c.line, circuitLine({ ...c, target: value }, rcd)).source;
+    }
+  }
+  return setHeader(out, plan, 'verteiler', value);
 }

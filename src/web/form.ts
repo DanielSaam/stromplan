@@ -2,9 +2,11 @@
 // Jede Änderung wird als Textänderung (src/core/edit.ts) ausgeführt; der Text bleibt die Wahrheit.
 
 import {
+  addDistributor,
   addToRcd,
   appendGroup,
   circuitLine,
+  deleteDistributor,
   deleteElement,
   feedInsertPoint,
   feedLine,
@@ -13,7 +15,9 @@ import {
   mainSwitchLine,
   moveCircuit,
   moveElement,
+  newDistributorName,
   rcdLine,
+  renameDistributor,
   replaceLine,
   setHeader,
   spdLine,
@@ -24,6 +28,10 @@ import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group
 
 export interface FormContext {
   result(): CompileResult;
+  /** Der gewählte Verteiler */
+  plan(): Plan;
+  /** Anderen Verteiler wählen; `refresh` = Ansicht gleich neu aufbauen */
+  select(index: number, refresh?: boolean): void;
   source(): string;
   /** Neuen Text übernehmen (mit Rückgängig-Schritt); `line` = Element, das danach geöffnet sein soll */
   apply(edit: EditResult, keepOpen?: boolean): void;
@@ -44,7 +52,9 @@ const n = formatNumber;
 const RANK = { fehler: 0, warnung: 1, hinweis: 2 } as const;
 const LABEL = { fehler: 'Fehler', warnung: 'Warnung', hinweis: 'Hinweis' } as const;
 /** Projektdaten, die im Schriftfeld nicht fehlen sollten (Feld wird markiert) */
-const IMPORTANT: Partial<Record<HeaderKey, string>> = { projekt: 'Projekt', anlage: 'Anlage', verteiler: 'Verteiler', bearbeiter: 'Bearbeiter' };
+const IMPORTANT: Partial<Record<HeaderKey, string>> = { projekt: 'Projekt', anlage: 'Anlage', bearbeiter: 'Bearbeiter' };
+/** Inhalt eines neuen Verteilers */
+const NEW_DISTRIBUTOR = ['hauptschalter 40A 3p', '', 'rcd 40A 30mA typ A 4p:', '  ls B16 L1 "Stromkreis 1" NYM-J 3x2,5'];
 
 const LS_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
 const RCD_CURRENTS = [16, 25, 40, 63, 80, 100, 125];
@@ -153,6 +163,7 @@ function circuitSummary(c: Circuit): { title: string; details: string[] } {
     c.length !== undefined ? `${n(c.length)} m` : '',
     c.power !== undefined ? `${n(c.power / 1000)} kW` : '',
     c.flags.has('ohne-rcd') ? 'ohne RCD' : '',
+    c.target ? `→ ${c.target}` : '',
   ].filter(Boolean);
   return { title, details };
 }
@@ -221,10 +232,11 @@ export class FormView {
   }
 
   render() {
-    const { plan, diagnostics } = this.ctx.result();
+    const { diagnostics, plans } = this.ctx.result();
+    const plan = this.ctx.plan();
     if (this.focusAfterRender === undefined) this.rememberFocus();
     this.items.clear();
-    if (plan.feed) this.items.set(plan.feed.line, { kind: 'feed', el: plan.feed });
+    if (plan.feed && !plan.feed.derived) this.items.set(plan.feed.line, { kind: 'feed', el: plan.feed });
     if (plan.mainSwitch) this.items.set(plan.mainSwitch.line, { kind: 'main', el: plan.mainSwitch });
     for (const g of plan.groups) {
       if (g.kind === 'spd') this.items.set(g.line, { kind: 'spd', el: g });
@@ -237,7 +249,9 @@ export class FormView {
 
     const byLine = new Map<number, Diagnostic[]>();
     for (const d of diagnostics) if (d.line) byLine.set(d.line, [...(byLine.get(d.line) ?? []), d]);
-    const loose = diagnostics.filter((d) => d.line && d.severity === 'fehler' && !this.items.has(d.line) && !Object.values(plan.headerLines).includes(d.line));
+    // Zeilen anderer Verteiler zeigt deren Ansicht
+    const mine = (l: number) => plans.length === 1 || (l >= (plan.line ?? 0) && l <= Math.max(plan.lastLine, plan.line ?? 0)) || (plan.index === 0 && l < (plans[1]?.line ?? Infinity));
+    const loose = diagnostics.filter((d) => d.line && d.severity === 'fehler' && !this.items.has(d.line) && !Object.values(plan.headerLines).includes(d.line) && mine(d.line));
 
     const h: string[] = [];
     if (loose.length) {
@@ -247,9 +261,18 @@ export class FormView {
     }
 
     h.push(this.renderHeader(plan));
+    h.push(this.renderDistributors(plans, plan, byLine));
 
     h.push('<h3 class="fv-h">Einspeisung</h3><div class="fv-list">');
-    if (plan.feed) h.push(this.row(plan.feed.line, 0, 'Zuleitung', '', [cableText(plan.feed.cable), plan.feed.source ? `von ${plan.feed.source}` : '', plan.feed.fuse ? `Vorsicherung ${n(plan.feed.fuse)} A` : ''], byLine, { del: true }));
+    if (plan.feed?.derived && plan.supply) {
+      const from = plans[plan.supply.plan];
+      const c = plan.supply.circuit;
+      h.push(`<div class="fv-row lvl-0 fv-derived">
+        <div class="fv-main"><span class="fv-title">Zuleitung aus ${esc(from.title ?? '')} ${esc(c.bmk)}</span>
+        <span class="fv-details">${[cableText(plan.feed.cable), plan.feed.fuse ? `Vorsicherung ${n(plan.feed.fuse)} A` : '', 'aus dem Abgang übernommen'].filter(Boolean).map(esc).join(' · ')}</span></div>
+        <span class="fv-tools"><button type="button" class="link" data-act="goto" data-v="${from.index}" data-line="${c.line}">Abgang öffnen</button></span>
+      </div>`);
+    } else if (plan.feed) h.push(this.row(plan.feed.line, 0, 'Zuleitung', '', [cableText(plan.feed.cable), plan.feed.source ? `von ${plan.feed.source}` : '', plan.feed.fuse ? `Vorsicherung ${n(plan.feed.fuse)} A` : ''], byLine, { del: true }));
     else h.push(`<button type="button" class="fv-add-inline" data-act="add-feed">+ Zuleitung</button>`);
     if (plan.mainSwitch) {
       const m = plan.mainSwitch;
@@ -299,7 +322,7 @@ export class FormView {
     if (!f || f.line === undefined) return;
     let el: HTMLElement | null = null;
     if (f.f) {
-      const scope = this.root.querySelector(`.fv-form[data-line="${f.line}"]`) ?? (f.line === -1 ? this.root.querySelector('.fv-meta') : null);
+      const scope = this.root.querySelector(f.line < 0 ? `[data-line="${f.line}"]` : `.fv-form[data-line="${f.line}"]`);
       el = scope?.querySelector<HTMLElement>(f.value !== undefined ? `[data-f="${f.f}"][value="${f.value}"]` : `[data-f="${f.f}"]`) ?? null;
     } else if (f.act) {
       el = this.root.querySelector<HTMLElement>(`[data-act="${f.act}"][data-line="${f.line}"]`) ?? this.root.querySelector<HTMLElement>(`[data-act="toggle"][data-line="${f.line}"]`);
@@ -311,19 +334,18 @@ export class FormView {
     const f = (key: HeaderKey, label: string, value: string, attrs = '', wide: boolean | 'span2' = false) =>
       field(label, `<input data-h="${key}" data-f="h-${key}" value="${esc(value)}" ${attrs}${IMPORTANT[key] && !value ? ' class="missing"' : ''}/>`, wide);
     const vaOpts: [string, string][] = [['', 'Standard (C)'], ...VERLEGEARTEN.map((v): [string, string] => [v, VA_LABEL[v]])];
-    const values: Partial<Record<HeaderKey, string | undefined>> = { projekt: plan.project, anlage: plan.site, verteiler: plan.title, bearbeiter: plan.author };
+    const values: Partial<Record<HeaderKey, string | undefined>> = { projekt: plan.project, anlage: plan.site, bearbeiter: plan.author };
     const missing = (Object.keys(IMPORTANT) as HeaderKey[]).filter((k) => !values[k]).map((k) => IMPORTANT[k]!);
     const open = this.projectDataOpen ?? missing.length > 0;
-    const sub = [plan.project, plan.author, plan.date].filter(Boolean).join(' · ');
+    const sub = [plan.site, plan.author, plan.date].filter(Boolean).join(' · ');
     const hint = missing.length ? `<span class="fv-meta-missing">${esc(missing.join(', '))} fehl${missing.length === 1 ? 't' : 'en'}</span>` : '';
     const mine = remembered('bearbeiter') || remembered('firma');
     return `<details class="fv-meta" data-line="-1"${open ? ' open' : ''}>
-      <summary><span class="fv-meta-label">Projektdaten</span><span class="fv-meta-title">${esc(plan.title ?? 'Ohne Namen')}</span><span class="fv-meta-sub">${esc(sub)}</span>${hint}</summary>
+      <summary><span class="fv-meta-label">Projektdaten</span><span class="fv-meta-title">${esc(plan.project ?? 'Ohne Namen')}</span><span class="fv-meta-sub">${esc(sub)}</span>${hint}</summary>
       <div class="fv-grid">
         ${f('projekt', 'Projekt', plan.project ?? '', 'placeholder="z.B. Einfamilienhaus Muster"', 'span2')}
         ${f('anlage', 'Anlage (Adresse)', plan.site ?? '', 'placeholder="Straße, PLZ Ort"', 'span2')}
         ${f('auftraggeber', 'Auftraggeber', plan.client ?? '', 'placeholder="optional"')}
-        ${f('verteiler', 'Verteiler', plan.title ?? '', 'placeholder="z.B. UV Erdgeschoss"')}
         ${f('bearbeiter', 'Bearbeiter', plan.author ?? '', 'placeholder="dein Name"')}
         ${f('firma', 'Firma', plan.company ?? '', 'placeholder="optional"')}
         ${f('datum', 'Datum', plan.date ?? '', 'placeholder="leer = heute"')}
@@ -335,6 +357,45 @@ export class FormView {
         }</p>
       </div>
     </details>`;
+  }
+
+  /** Auswahl der Verteiler, Name des gewählten und Verweis auf den versorgenden Abgang. */
+  private renderDistributors(plans: Plan[], plan: Plan, byLine: Map<number, Diagnostic[]>) {
+    const name = (p: Plan) => p.title ?? `Verteiler ${p.index + 1}`;
+    const tabs = plans
+      .map(
+        (p) =>
+          `<button type="button" data-act="select-v" data-v="${p.index}" data-line="-2" aria-pressed="${p === plan}">${esc(name(p))}</button>`,
+      )
+      .join('');
+    const pick =
+      plans.length > 1
+        ? `<select class="fv-dist-select" data-sel="v" aria-label="Verteiler wählen">${plans
+            .map((p) => `<option value="${p.index}"${p === plan ? ' selected' : ''}>${esc(name(p))}</option>`)
+            .join('')}</select>`
+        : '';
+    const sup = plan.supply;
+    const from = sup
+      ? `<p class="fv-note fv-dist-note">Versorgt aus ${esc(name(plans[sup.plan]))} ${esc(sup.circuit.bmk)}${sup.circuit.name ? ` „${esc(sup.circuit.name)}“` : ''}. <button type="button" class="link" data-act="goto" data-v="${sup.plan}" data-line="${sup.circuit.line}">Abgang öffnen</button></p>`
+      : plans.length > 1 && plan.index > 0
+        ? '<p class="fv-note fv-dist-note">Wird dieser Verteiler aus einem anderen versorgt, dort beim Abgang „Versorgt Verteiler“ wählen.</p>'
+        : '';
+    const ds = plan.line !== undefined ? (byLine.get(plan.line) ?? []) : [];
+    const diags = ds.length ? `<ul class="fv-diags">${ds.map((d) => `<li class="sev-${d.severity}"><span class="badge">${LABEL[d.severity]}</span>${esc(d.message)}</li>`).join('')}</ul>` : '';
+    return `<section class="fv-dist" data-line="-2">
+      <div class="fv-dist-bar">
+        <span class="fv-meta-label">Verteiler${plans.length > 1 ? ` (${plans.length})` : ''}</span>
+        <div class="fv-dist-tabs" role="group" aria-label="Verteiler">${tabs}</div>
+        ${pick}
+        <button type="button" class="fv-add-inline" data-act="add-v" data-line="-2">+ Verteiler</button>
+      </div>
+      ${diags}
+      <div class="fv-grid">
+        ${field('Name des Verteilers', `<input data-h="verteiler" data-f="h-verteiler" value="${esc(plan.title ?? '')}" placeholder="z.B. UV Erdgeschoss"${plan.title ? '' : ' class="missing"'}/>`, true)}
+      </div>
+      ${from}
+      ${plans.length > 1 ? `<div class="fv-dist-foot"><button type="button" class="link danger" data-act="del-v" data-line="-2">Diesen Verteiler löschen</button></div>` : ''}
+    </section>`;
   }
 
   private row(
@@ -367,7 +428,8 @@ export class FormView {
 
   private renderForm(line: number, ds: Diagnostic[]) {
     const item = this.items.get(line)!;
-    const { plan } = this.ctx.result();
+    const { plans } = this.ctx.result();
+    const plan = this.ctx.plan();
     let body = '';
     switch (item.kind) {
       case 'feed': {
@@ -403,8 +465,11 @@ export class FormView {
           ['', 'Sammelschiene (ohne RCD)'],
           ...rcds.map((r): [string, string] => [String(r.line), `${r.bmk} RCD ${n(r.ratedCurrent)} A ${n(r.residualCurrent)} mA Typ ${r.rcdType}`]),
         ];
+        const others = plans.filter((p) => p !== plan && p.title).map((p): [string, string] => [p.title!, p.title!]);
+        if (c.target && !others.some(([v]) => v === c.target)) others.push([c.target, `${c.target} (gibt es nicht)`]);
         body =
           field('Bezeichnung', input('name', c.name ?? '', 'placeholder="z.B. Küche Steckdosen"'), true) +
+          (others.length ? field('Versorgt Verteiler', select('target', [['', 'keinen (Endstromkreis)'], ...others], c.target ?? ''), true) : '') +
           (c.kind === 'ls' ? field('Hängt an', select('parent', parentOpts, item.parent ? String(item.parent.line) : ''), true) : '') +
           field('Charakteristik', seg('char', line, CHARS, c.characteristic), 'span2') +
           field('Nennstrom', numSelect('current', LS_CURRENTS, c.ratedCurrent, 'A')) +
@@ -444,14 +509,22 @@ export class FormView {
   private onChange(ev: Event) {
     const target = ev.target as HTMLElement;
     const src = this.ctx.source();
-    const { plan } = this.ctx.result();
+    const plan = this.ctx.plan();
 
+    if (target.dataset.sel === 'v') {
+      this.openLine = undefined;
+      this.ctx.select(Number((target as HTMLSelectElement).value));
+      return;
+    }
     if (target.dataset.h) {
       const key = target.dataset.h as HeaderKey;
       if (key === 'bearbeiter' || key === 'firma') remember(key, (target as HTMLInputElement).value);
       const value = (target as HTMLInputElement).value;
       // erst beim Übernehmen berechnen: schnell nacheinander geänderte Felder überschreiben sich sonst
-      this.deferApply(() => setHeader(this.ctx.source(), this.ctx.result().plan, key, value), -1);
+      if (key === 'verteiler') {
+        if (!value.trim() && this.ctx.result().plans.length > 1) this.ctx.toast('Bei mehreren Verteilern braucht jeder einen Namen', false);
+        this.deferApply(() => renameDistributor(this.ctx.source(), this.ctx.result().plans, this.ctx.plan(), value), -2);
+      } else this.deferApply(() => setHeader(this.ctx.source(), this.ctx.plan(), key, value), -1);
       return;
     }
 
@@ -511,6 +584,7 @@ export class FormView {
           power: parseNum(v.power) !== undefined ? parseNum(v.power)! * 1000 : undefined,
           verlegeart: (v.va || undefined) as Verlegeart | undefined,
           flags,
+          target: v.target !== undefined ? v.target || undefined : old.target,
           ...readBmk(v.bmk),
         } as Circuit;
         // Phase eines 2-poligen RCD: nicht explizit übernehmen, wenn sie nur geerbt war
@@ -543,7 +617,8 @@ export class FormView {
     const act = btn.dataset.act!;
     const line = Number(btn.dataset.line);
     const src = this.ctx.source();
-    const { plan } = this.ctx.result();
+    const { plans } = this.ctx.result();
+    const plan = this.ctx.plan();
     const item = this.items.get(line);
     const newCircuit = (kind: 'ls' | 'rcbo', phase?: Phase) =>
       [kind, 'B16', ...(kind === 'rcbo' ? ['30mA', 'typ A'] : []), ...(phase ? [phase] : []), '"Neuer Stromkreis"', 'NYM-J 3x2,5'].join(' ');
@@ -560,6 +635,36 @@ export class FormView {
         this.ctx.toast('Bearbeiter und Firma werden nicht mehr gemerkt', false);
         this.render();
         return;
+      case 'select-v':
+        this.openLine = undefined;
+        this.focusAfterRender = { act: 'select-v', line: -2 };
+        this.ctx.select(Number(btn.dataset.v));
+        return;
+      case 'goto':
+        this.ctx.select(Number(btn.dataset.v), false);
+        this.open(line);
+        return;
+      case 'add-v': {
+        const name = newDistributorName(plans);
+        const r = addDistributor(src, plans, name, NEW_DISTRIBUTOR);
+        this.openLine = undefined;
+        this.ctx.select(plans.length, false);
+        this.focusAfterRender = { line: -2, f: 'h-verteiler' };
+        this.ctx.apply(r);
+        this.root.querySelector<HTMLInputElement>('[data-f="h-verteiler"]')?.select();
+        this.root.querySelector('.fv-dist')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        this.ctx.toast(`Verteiler „${name}“ angelegt`, true);
+        return;
+      }
+      case 'del-v': {
+        if (plans.length < 2) return;
+        const name = plan.title ?? `Verteiler ${plan.index + 1}`;
+        this.openLine = undefined;
+        this.ctx.select(Math.max(0, plan.index - 1), false);
+        this.ctx.apply(deleteDistributor(src, plans, plan));
+        this.ctx.toast(`Verteiler „${name}“ gelöscht`, true);
+        return;
+      }
       case 'toggle':
         this.openLine = this.openLine === line ? undefined : line;
         this.focusAfterRender = { act: 'toggle', line };
@@ -601,17 +706,17 @@ export class FormView {
         return;
       }
       case 'add-rcd': {
-        const r = appendGroup(src, ['rcd 40A 30mA typ A 4p:', '  ' + newCircuit('ls', suggestPhase(plan))]);
+        const r = appendGroup(src, ['rcd 40A 30mA typ A 4p:', '  ' + newCircuit('ls', suggestPhase(plan))], plan.lastLine);
         go(r, r.line! + 1);
         return;
       }
       case 'add-rcbo': {
-        const r = appendGroup(src, [newCircuit('rcbo', suggestPhase(plan))]);
+        const r = appendGroup(src, [newCircuit('rcbo', suggestPhase(plan))], plan.lastLine);
         go(r, r.line);
         return;
       }
       case 'add-ls-bus': {
-        const r = appendGroup(src, [newCircuit('ls', suggestPhase(plan))]);
+        const r = appendGroup(src, [newCircuit('ls', suggestPhase(plan))], plan.lastLine);
         go(r, r.line);
         return;
       }
@@ -628,7 +733,7 @@ export class FormView {
         return;
       }
       case 'add-main': {
-        const after = plan.feed ? plan.feed.line : feedInsertPoint(plan);
+        const after = plan.feed && !plan.feed.derived ? plan.feed.line : feedInsertPoint(plan);
         const r = insertLines(src, after, ['hauptschalter 63A 3p']);
         this.openLine = r.line;
         this.ctx.apply(r);

@@ -31,6 +31,7 @@ export function circuitLine(c: Circuit, rcd?: Rcd): string {
   if (c.power !== undefined) p.push(powerText(c.power));
   if (c.verlegeart) p.push(`verlegeart ${c.verlegeart}`);
   for (const f of ['ohne-rcd', 'wallbox', 'dc-erkennung']) if (c.flags.has(f)) p.push(f);
+  if (c.target) p.push('nach', quote(c.target));
   if (c.bmkExplicit && c.bmk) p.push(c.bmk);
   return p.join(' ');
 }

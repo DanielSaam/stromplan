@@ -26,6 +26,8 @@ export interface Feed {
   /** Vorsicherung in A */
   fuse?: number;
   line: number;
+  /** Aus dem versorgenden Abgang eines anderen Verteilers übernommen (keine eigene Zeile; `line` ist die Zeile des Abgangs) */
+  derived?: boolean;
 }
 
 export interface MainSwitch {
@@ -69,6 +71,12 @@ export interface Circuit {
   power?: number;
   verlegeart?: Verlegeart;
   flags: Set<string>;
+  /** Versorgter Verteiler (`nach "UV Obergeschoss"`) */
+  target?: string;
+  /** Index des versorgten Verteilers im Projekt, wenn die Verknüpfung gültig ist */
+  targetIndex?: number;
+  /** Leistung des versorgten Verteilers je Phase (L1, L2, L3) in W, für die Phasenbelastung */
+  supplyLoads?: [number, number, number];
   line: number;
 }
 
@@ -95,7 +103,21 @@ export type Group = Rcd | Circuit | Spd;
  */
 export const DEFAULT_COLUMNS_PER_SHEET = 14;
 
+/**
+ * Ein Verteiler. Ein Projekt (eine .strom-Datei) hat einen oder mehrere; jede Zeile `verteiler "…"`
+ * beginnt einen neuen. Die Projektangaben (Projekt, Anlage, Bearbeiter …) stehen in jedem Verteiler gleich.
+ */
 export interface Plan {
+  /** Position im Projekt (0 = erster Verteiler) */
+  index: number;
+  /** Zeile `verteiler "…"`, falls vorhanden */
+  line?: number;
+  /** Zeile, ab der ein zweiter Verteiler beginnt (Projektangaben werden davor eingefügt) */
+  secondLine?: number;
+  /** Letzte Zeile mit Inhalt, die zu diesem Verteiler gehört (0 = keine) */
+  lastLine: number;
+  /** Versorgender Abgang in einem anderen Verteiler (`nach "…"` dort) */
+  supply?: { plan: number; circuit: Circuit };
   title?: string;
   project?: string;
   author?: string;
