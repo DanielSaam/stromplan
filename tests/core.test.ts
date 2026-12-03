@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ampacity, billOfMaterials, compile, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
+import { ampacity, billOfMaterials, compile, DEFAULT_COLUMNS_PER_SHEET, paginatePlan, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
 import type { Circuit, Diagnostic, Rcd } from '../src/core/index';
 import { textWidth } from '../src/core/svg';
 
@@ -238,5 +238,82 @@ describe('Plan', () => {
     const { svg } = compile(text);
     // Kreise liegen weiter im 76er-Raster direkt neben dem ÜSS (x = 180, 256, …)
     expect(svg).toContain('<line x1="256" y1="310" x2="484" y2="310" stroke-width="2.5"/>');
+  });
+});
+
+describe('Planblätter', () => {
+  /** n RCDs mit je k Stromkreisen hinter dem üblichen Kopf (mit ÜSS) */
+  function rcds(n: number, k: number, extra = '') {
+    let text = HEAD + extra;
+    let no = 1;
+    for (let r = 0; r < n; r++) {
+      text += 'rcd 40A 30mA typ A:\n';
+      for (let i = 0; i < k; i++) text += `  ls B16 L1 "Kreis ${no++}" NYM-J 3x2,5\n`;
+    }
+    return text;
+  }
+  const width = (svg: string) => Number(svg.match(/<svg[^>]* width="(\d+)"/)![1]);
+  const columns = (part: ReturnType<typeof paginatePlan>[number]) =>
+    part.reduce((n, p) => n + (p.group.kind === 'rcd' ? Math.max(1, p.children!.length) : 1), 0);
+
+  it('bleibt beim Beispiel auf einem Blatt', () => {
+    const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
+    const { planSheets, sheets } = compile(src);
+    expect(planSheets).toHaveLength(1);
+    expect(sheets).toHaveLength(3);
+  });
+
+  it('verteilt 48 Stromkreise an RCD-Grenzen auf mehrere Blätter gleicher Größe', () => {
+    const { plan, planSheets, sheets } = compile(rcds(12, 4));
+    const pages = paginatePlan(plan);
+    // ÜSS + 12 × 4 Kreise = 49 Spalten, je Blatt höchstens 14 und nur ganze RCDs → 13, 12, 12, 12
+    expect(pages.map(columns)).toEqual([13, 12, 12, 12]);
+    for (const p of pages) for (const part of p) expect(part.continued || part.more).toBeFalsy();
+    expect(planSheets).toHaveLength(4);
+    expect(sheets.slice(0, 4)).toEqual(planSheets);
+    expect(sheets[4]).toContain('>Stromkreisliste<');
+    planSheets.forEach((s, i) => expect(s).toContain(`>${i + 1} von ${sheets.length}<`));
+    // gleicher Maßstab wie ein einzelnes Blatt: keines wird breiter als die Mindestgröße
+    for (const s of planSheets) expect(width(s)).toBe(1319);
+    // Zuleitung nur auf Blatt 1, Sammelschiene mit Verweisen
+    expect(planSheets[0]).toContain('>Zuleitung<');
+    expect(planSheets[1]).not.toContain('>Zuleitung<');
+    expect(planSheets[0]).toContain('>Blatt 2<');
+    expect(planSheets[1]).toContain('>von Blatt 1<');
+    expect(planSheets[3]).toContain('>von Blatt 3<');
+    expect(planSheets[3]).not.toContain('>Blatt 5<');
+    // jeder Stromkreis genau einmal
+    const all = planSheets.join('');
+    for (let n = 1; n <= 48; n++) expect(all.split(`>Kreis ${n}<`).length - 1).toBe(1);
+  });
+
+  it('teilt einen RCD mit mehr Kreisen als auf ein Blatt passen, mit Fortsetzungsverweis', () => {
+    const { plan, planSheets } = compile(rcds(1, 30));
+    const pages = paginatePlan(plan);
+    expect(pages.map(columns)).toEqual([14, 14, 3]);
+    expect(pages[0][1]).toMatchObject({ more: true, continued: false });
+    expect(pages[1][0]).toMatchObject({ more: true, continued: true });
+    expect(pages[2][0]).toMatchObject({ more: false, continued: true });
+    expect(planSheets[1]).toContain('>-F2 Fortsetzung<');
+    expect(planSheets[1]).toContain('>von Blatt 1<');
+    expect(planSheets[1]).toContain('>Blatt 3<');
+    // nur ein RCD-Symbol (Blatt 1); auf den Folgeblättern hängt nichts an der Sammelschiene
+    expect(planSheets[1]).not.toContain('3/N/PE');
+  });
+
+  it('nimmt die Höchstzahl aus „kreise je blatt“', () => {
+    const { plan, planSheets, diagnostics } = compile(rcds(4, 4, 'kreise je blatt 8\n'));
+    expect(DEFAULT_COLUMNS_PER_SHEET).toBe(14);
+    expect(plan.columnsPerSheet).toBe(8);
+    expect(messages(diagnostics, 'fehler')).toEqual([]);
+    expect(paginatePlan(plan).map(columns)).toEqual([5, 8, 4]);
+    expect(planSheets).toHaveLength(3);
+  });
+
+  it('meldet falsche Schreibweise und zu große Werte', () => {
+    expect(messages(parse('kreise blatt 8').diagnostics, 'fehler')).toEqual(['Schreibweise: kreise je blatt 14']);
+    expect(messages(parse('kreise je blatt 0').diagnostics, 'fehler')).toHaveLength(1);
+    expect(parse('kreise pro blatt 20').plan.columnsPerSheet).toBe(20);
+    expect(messages(parse('kreise pro blatt 20').diagnostics, 'hinweis')[0]).toMatch(/verkleinert/);
   });
 });

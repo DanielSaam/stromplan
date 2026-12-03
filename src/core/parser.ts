@@ -5,6 +5,7 @@
 //   B16 → Charakteristik + Nennstrom, 40A → Nennstrom, 30mA → Fehlerstrom, L1 → Phase,
 //   3p → Polzahl, NYM-J 3x2,5 → Leitung, 18m → Länge, 2kW → Leistung, -F3 → BMK, "…" → Bezeichnung
 
+import { DEFAULT_COLUMNS_PER_SHEET } from './model';
 import type { Cable, Circuit, Diagnostic, Group, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from './model';
 
 export interface ParseResult {
@@ -245,7 +246,7 @@ export function parse(source: string): ParseResult {
     if (text.endsWith(':')) text = text.slice(0, -1).trimEnd();
     const tokens = tokenize(text);
     const keyword = tokens.shift()!.text.toLowerCase();
-    const rawArgs = ['datum', 'verlegeart'].includes(keyword);
+    const rawArgs = ['datum', 'verlegeart', 'kreise'].includes(keyword);
     const a = rawArgs ? parseAttrs([], line, diags) : parseAttrs(tokens, line, diags);
 
     const indented = currentRcd !== undefined && indent > rcdIndent;
@@ -279,6 +280,26 @@ export function parse(source: string): ParseResult {
         plan.headerLines.verlegeart = line;
         if (VERLEGEARTEN.includes(v)) plan.verlegeart = v;
         else diags.push({ severity: 'fehler', line, message: `Unbekannte Verlegeart (möglich: ${VERLEGEARTEN.join(', ')})` });
+        break;
+      }
+      case 'kreise': {
+        // kreise je blatt 12 (auch „kreise pro blatt“) – Höchstzahl an Abgängen je Planblatt
+        const words = tokens.map((t) => t.text.toLowerCase());
+        const n = Number(words.at(-1));
+        if (!/^(je|pro)$/.test(words[0] ?? '') || words[1] !== 'blatt' || words.length !== 3 || !Number.isInteger(n)) {
+          diags.push({ severity: 'fehler', line, message: 'Schreibweise: kreise je blatt 14' });
+        } else if (n < 1) {
+          diags.push({ severity: 'fehler', line, message: 'Es muss mindestens ein Stromkreis auf ein Blatt passen' });
+        } else {
+          plan.columnsPerSheet = n;
+          if (n > DEFAULT_COLUMNS_PER_SHEET) {
+            diags.push({
+              severity: 'hinweis',
+              line,
+              message: `Mehr als ${DEFAULT_COLUMNS_PER_SHEET} Abgänge je Blatt: das Planblatt wird zum Drucken verkleinert, die Schrift wird kleiner`,
+            });
+          }
+        }
         break;
       }
       case 'zuleitung':
@@ -359,7 +380,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, bearbeiter, datum, verlegeart, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, bearbeiter, datum, verlegeart, kreise, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
         });
     }
   });

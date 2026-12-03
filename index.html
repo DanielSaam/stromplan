@@ -105,12 +105,12 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
     <div id="print-view" class="print-view" role="dialog" aria-label="Druckansicht" hidden>
       <div class="print-bar">
         <strong>Druckansicht</strong>
-        <span class="hint">A4 quer, nur der Plan. Im Druckdialog „Kopf- und Fußzeilen“ ausschalten.</span>
+        <span class="hint">A4 quer, nur die Planblätter. Im Druckdialog „Kopf- und Fußzeilen“ ausschalten.</span>
         <div class="spacer"></div>
         <button id="pv-print" type="button" class="primary">Drucken / PDF</button>
         <button id="pv-close" type="button">Schließen</button>
       </div>
-      <div class="print-stage"><div id="print-sheet" class="print-sheet"></div></div>
+      <div id="print-stage" class="print-stage"></div>
     </div>
     <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste), je Blatt eine Seite -->
     <div id="print-pages" class="print-pages" aria-hidden="true"></div>

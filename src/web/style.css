@@ -183,6 +183,11 @@ textarea {
   height: auto;
   margin: 0 auto;
 }
+/* Folgeblätter bei vielen Stromkreisen untereinander */
+.plan svg + svg {
+  margin-top: 12px;
+  border-top: 1px dashed var(--border);
+}
 
 .reports {
   display: grid;
@@ -780,6 +785,7 @@ button.link {
   min-height: 0;
   display: grid;
   place-items: center;
+  gap: 24px;
   padding: 24px;
   overflow: auto;
 }
@@ -822,6 +828,11 @@ button.link {
     container-type: normal;
     box-shadow: none;
     display: block;
+    break-after: page;
+    break-inside: avoid;
+  }
+  body[data-print='plan'] .print-sheet:last-child {
+    break-after: auto;
   }
   /* wie beim normalen Druck: knapp unter 190 mm Höhe, damit keine Leerseite entsteht */
   body[data-print='plan'] .print-sheet svg {

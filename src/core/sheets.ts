@@ -5,7 +5,7 @@ import { MAX_UNBALANCE, phaseLoads } from './checks';
 import { billOfMaterials, circuitList, spaceRequirement } from './lists';
 import { formatNumber } from './model';
 import type { Plan } from './model';
-import { render } from './render';
+import { paginatePlan, renderPlan } from './render';
 import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, TITLE_GAP, titleTop, wrap } from './svg';
 
 export interface SheetOptions {
@@ -231,17 +231,19 @@ function bomPages(plan: Plan): Svg[] {
 }
 
 /**
- * Alle Druckblätter: Blatt 1 Plan, danach Stromkreisliste und Stückliste (bei Bedarf mit Folgeblättern).
+ * Alle Druckblätter: zuerst die Planblätter, danach Stromkreisliste und Stückliste (bei Bedarf mit Folgeblättern).
  * Jedes Element ist ein vollständiges SVG.
  */
-export function renderSheets(plan: Plan, opts: SheetOptions = {}): string[] {
+export function renderAllSheets(plan: Plan, opts: SheetOptions = {}): { plan: string[]; all: string[] } {
   const date = opts.date ?? '';
   const lists = [
     { kind: 'Stromkreisliste', pages: circuitPages(plan) },
     { kind: 'Stückliste', pages: bomPages(plan) },
   ];
-  const total = 1 + lists.reduce((n, l) => n + l.pages.length, 0);
-  const out = [render(plan, { date, sheet: { number: 1, total } })];
+  const planCount = paginatePlan(plan).length;
+  const total = planCount + lists.reduce((n, l) => n + l.pages.length, 0);
+  const planSheets = renderPlan(plan, { date, total });
+  const out = [...planSheets];
   for (const l of lists) {
     l.pages.forEach((p, i) => {
       const s = new Svg();
@@ -249,5 +251,13 @@ export function renderSheets(plan: Plan, opts: SheetOptions = {}): string[] {
       out.push(sheet(plan, date, { kind: l.kind, number: out.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...p.parts]));
     });
   }
-  return out;
+  return { plan: planSheets, all: out };
+}
+
+/**
+ * Alle Druckblätter: Planblätter, danach Stromkreisliste und Stückliste (bei Bedarf mit Folgeblättern).
+ * Jedes Element ist ein vollständiges SVG.
+ */
+export function renderSheets(plan: Plan, opts: SheetOptions = {}): string[] {
+  return renderAllSheets(plan, opts).all;
 }

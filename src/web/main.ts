@@ -73,10 +73,10 @@ function update() {
   const text = source.value;
   save(text);
   last = compile(text, { date: today() });
-  const { plan, diagnostics, svg, sheets } = last;
+  const { plan, diagnostics, planSheets, sheets } = last;
 
-  planEl.innerHTML = svg;
-  if (previewOpen()) $('print-sheet').innerHTML = svg;
+  planEl.innerHTML = planSheets.join('');
+  if (previewOpen()) $('print-stage').innerHTML = previewSheets(planSheets);
   $('print-pages').innerHTML = sheets.map((s) => `<div class="print-page">${s}</div>`).join('');
   updateGutter(diagnostics);
   if (view === 'form') formView.render();
@@ -306,16 +306,20 @@ $('btn-new').addEventListener('click', () => {
   setSource('verteiler "Neuer Verteiler"\nzuleitung NYM-J 5x10 35A\nhauptschalter 63A 3p\nüss typ 2\n\nrcd 40A 30mA typ A:\n  ls B16 L1 "Stromkreis 1" NYM-J 3x2,5\n');
 });
 $('btn-save').addEventListener('click', () => download(`${fileBase()}.strom`, source.value, 'text/plain;charset=utf-8'));
-$('btn-svg').addEventListener('click', () => last && download(`${fileBase()}.svg`, last.svg, 'image/svg+xml'));
+// Bei mehreren Planblättern je Blatt eine Datei: plan.svg, plan-2.svg … (wie im CLI)
+$('btn-svg').addEventListener('click', () =>
+  last?.planSheets.forEach((svg, i) => download(`${fileBase()}${i ? `-${i + 1}` : ''}.svg`, svg, 'image/svg+xml')),
+);
 $('btn-print').addEventListener('click', () => window.print());
 
 // --- Druckansicht ------------------------------------------------------------------------
-// Zeigt das Blatt (A4 quer) so, wie es gedruckt wird; Drucken von hier gibt nur den Plan aus.
+// Zeigt die Planblätter (A4 quer) so, wie sie gedruckt werden; Drucken von hier gibt nur die Planblätter aus.
 const previewOpen = () => !$('print-view').hidden;
+const previewSheets = (svgs: string[]) => svgs.map((svg) => `<div class="print-sheet">${svg}</div>`).join('');
 
 function openPreview() {
   if (!last) return;
-  $('print-sheet').innerHTML = last.svg;
+  $('print-stage').innerHTML = previewSheets(last.planSheets);
   $('print-view').hidden = false;
   document.body.dataset.print = 'plan';
   $('pv-close').focus();
@@ -324,7 +328,7 @@ function openPreview() {
 function closePreview() {
   $('print-view').hidden = true;
   delete document.body.dataset.print;
-  $('print-sheet').innerHTML = '';
+  $('print-stage').innerHTML = '';
   $('btn-preview').focus();
 }
 

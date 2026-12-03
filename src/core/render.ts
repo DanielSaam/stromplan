@@ -2,9 +2,12 @@
 //
 // Aufbau von oben nach unten:
 //   Zuleitung → Hauptschalter → Sammelschiene → RCD / ÜSS → Unterschiene → LS → Beschriftungstabelle → Schriftfeld
+//
+// Damit die Schrift im Ausdruck lesbar bleibt, stehen höchstens `kreise je blatt` Abgänge (Standard 14)
+// auf einem Blatt; weitere Gruppen laufen auf Folgeblätter mit Verweisen an Sammel- und Unterschiene.
 
-import { formatNumber, formatRcdType } from './model';
-import type { Circuit, Plan, Rcd } from './model';
+import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType } from './model';
+import type { Circuit, Group, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
 import { sheet, Svg, SHEET_MARGIN, SHEET_RATIO, TITLE_GAP, TITLE_H, textWidth, titleTop as sheetTitleTop, wrap } from './svg';
 import type { SheetInfo } from './svg';
@@ -128,17 +131,112 @@ function rcdLabelLines(r: Rcd): string[] {
   ];
 }
 
+
+/** Pfeilspitze nach rechts mit der Spitze bei (x, y), für Verweise auf das nächste Blatt. */
+function arrowRight(s: Svg, x: number, y: number) {
+  s.raw(`<polygon points="${x},${y} ${x - 8},${y - 4} ${x - 8},${y + 4}" stroke="none"/>`);
+}
+
+// --- Aufteilung auf Blätter ------------------------------------------------------------
+
+/** Ein Stück einer Gruppe auf einem Planblatt. Ein großer RCD kann auf mehrere Blätter verteilt sein. */
+export interface PlanPart {
+  group: Group;
+  /** Nur RCD: die Stromkreise auf diesem Blatt */
+  children?: Circuit[];
+  /** RCD wird von einem früheren Blatt fortgesetzt (RCD-Symbol steht dort) */
+  continued?: boolean;
+  /** RCD läuft auf dem nächsten Blatt weiter */
+  more?: boolean;
+}
+
+const columnsOf = (g: Group) => (g.kind === 'rcd' ? Math.max(1, g.children.length) : 1);
+
+/**
+ * Verteilt die Gruppen auf Planblätter mit höchstens `max` Abgängen. Getrennt wird zwischen Gruppen;
+ * nur ein RCD mit mehr Stromkreisen als `max` wird selbst geteilt. Es gibt immer mindestens ein Blatt.
+ */
+export function paginatePlan(plan: Plan, max = plan.columnsPerSheet ?? DEFAULT_COLUMNS_PER_SHEET): PlanPart[][] {
+  max = Math.max(1, Math.floor(max));
+  const pages: PlanPart[][] = [[]];
+  let used = 0;
+  const newPage = () => {
+    pages.push([]);
+    used = 0;
+  };
+  for (const g of plan.groups) {
+    const w = columnsOf(g);
+    if (w <= max || g.kind !== 'rcd') {
+      if (used > 0 && used + w > max) newPage();
+      pages[pages.length - 1].push(g.kind === 'rcd' ? { group: g, children: g.children } : { group: g });
+      used += w;
+      continue;
+    }
+    // RCD mit mehr Stromkreisen, als auf ein Blatt passen: Rest des Blattes nutzen, wenn noch
+    // mindestens zwei Spalten frei sind, sonst auf neuem Blatt beginnen.
+    if (used > 0 && max - used < 2) newPage();
+    let rest = g.children;
+    let first = true;
+    while (rest.length) {
+      const take = Math.min(max - used, rest.length);
+      const children = rest.slice(0, take);
+      rest = rest.slice(take);
+      pages[pages.length - 1].push({ group: g, children, continued: !first, more: rest.length > 0 });
+      used += take;
+      first = false;
+      if (rest.length) newPage();
+    }
+  }
+  return pages;
+}
+
+// --- Zeichnen ----------------------------------------------------------------------------
+
 export interface RenderOptions {
   /** Datum im Schriftfeld, falls im Plan keins angegeben ist */
   date?: string;
-  /** Blattnummer im Schriftfeld (z.B. 1 von 3) */
-  sheet?: { number: number; total: number };
+  /** Gesamtzahl der Blätter im Schriftfeld (Plan + Listen); ohne Angabe nur die Planblätter */
+  total?: number;
 }
 
+/** Verweise eines Planblatts auf andere Blätter (Blattnummern ab 1). */
+interface Links {
+  /** Sammelschiene kommt von diesem Blatt */
+  busFrom?: number;
+  /** Sammelschiene läuft auf diesem Blatt weiter */
+  busTo?: number;
+  /** fortgesetzter RCD kommt von diesem Blatt / läuft auf diesem weiter */
+  subFrom?: number;
+  subTo?: number;
+}
+
+/** Alle Planblätter als vollständige SVGs (Blatt 1 bis n). */
+export function renderPlan(plan: Plan, opts: RenderOptions = {}): string[] {
+  const pages = paginatePlan(plan);
+  // Blätter mit Abgängen an der Sammelschiene; nur zwischen diesen läuft die Schiene weiter
+  const busPages = pages.map((p, i) => (p.some((x) => !x.continued) ? i : -1)).filter((i) => i >= 0);
+  return pages.map((parts, i) => {
+    const k = busPages.indexOf(i);
+    const links: Links = {
+      busFrom: k > 0 ? busPages[k - 1] + 1 : undefined,
+      busTo: k >= 0 && k < busPages.length - 1 ? busPages[k + 1] + 1 : undefined,
+      subFrom: parts[0]?.continued ? i : undefined,
+      subTo: parts.at(-1)?.more ? i + 2 : undefined,
+    };
+    return renderPage(plan, parts, i, links, { date: opts.date, number: i + 1, total: opts.total ?? pages.length });
+  });
+}
+
+/** Erstes Planblatt (bei wenigen Stromkreisen der ganze Plan). */
 export function render(plan: Plan, opts: RenderOptions = {}): string {
+  return renderPlan(plan, opts)[0];
+}
+
+function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Links, info: { date?: string; number: number; total: number }): string {
   const s = new Svg();
   const columns: Column[] = [];
   const drops: number[] = [];
+  const marks: number[] = [];
   let col = 0;
   // Zusätzlicher Abstand, wo eine Beschriftung neben RCD/ÜSS sonst in die nächste Gruppe ragen würde.
   // Bei vielen Kreisen sitzt der RCD mittig über seinen Kreisen und hat genug Platz, dann bleibt es 0.
@@ -146,11 +244,12 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   let labelRight = -Infinity;
   const colX = () => FIRST_X + COL * col + extra;
 
-  for (const g of plan.groups) {
+  for (const part of parts) {
+    const g = part.group;
     // Abgangsleitung der Gruppe relativ zu colX() und wie weit sie nach links ragt
-    const n = g.kind === 'rcd' ? Math.max(1, g.children.length) : 1;
+    const n = g.kind === 'rcd' ? Math.max(1, part.children!.length) : 1;
     const dropOffset = (COL * (n - 1)) / 2;
-    const reach = LEFT_REACH[g.kind === 'rcd' || g.kind === 'spd' ? g.kind : 'circuit'];
+    const reach = part.continued ? 0 : LEFT_REACH[g.kind === 'rcd' || g.kind === 'spd' ? g.kind : 'circuit'];
     const overlap = labelRight + LABEL_GAP - (colX() + dropOffset - reach);
     if (overlap > 0) extra += Math.ceil(overlap);
     labelRight = -Infinity;
@@ -164,24 +263,40 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
       labelRight = drawSideLabel(s, x, g.bmk, [`ÜSS Typ ${g.spdType}`]);
       columns.push({ x, name: 'Überspannungsschutz', cells: { BMK: g.bmk, Schutzorgan: 'ÜSS', 'RCD / Typ': `Typ ${g.spdType}` } });
     } else if (g.kind === 'rcd') {
+      const children = part.children!;
       const first = colX();
       const last = first + COL * (n - 1);
-      const x = (first + last) / 2;
-      drops.push(x);
-      s.line(x, Y_BUS, x, Y_L1 - 25);
-      contact(s, x, Y_L1, 'rcd');
-      residualTrip(s, x, Y_L1);
-      labelRight = drawSideLabel(s, x, g.bmk, rcdLabelLines(g));
-      s.line(x, Y_L1 + 45, x, Y_SUB);
-      if (g.children.length) {
-        s.line(first, Y_SUB, last, Y_SUB, ' stroke-width="2.5"');
-        g.children.forEach((c, i) => {
+      let subLeft = first;
+      if (part.continued) {
+        // Fortsetzung: Unterschiene kommt von links, das RCD-Symbol steht auf dem früheren Blatt
+        subLeft = FEED_X;
+        s.text(FEED_X - 6, Y_SUB + 4, `von Blatt ${links.subFrom}`, { size: 9, anchor: 'end' });
+        s.text(FEED_X + 4, Y_SUB - 8, `${g.bmk} Fortsetzung`, { size: 9, bold: true });
+      } else {
+        const x = (first + last) / 2;
+        drops.push(x);
+        s.line(x, Y_BUS, x, Y_L1 - 25);
+        contact(s, x, Y_L1, 'rcd');
+        residualTrip(s, x, Y_L1);
+        labelRight = drawSideLabel(s, x, g.bmk, rcdLabelLines(g));
+        s.line(x, Y_L1 + 45, x, Y_SUB);
+      }
+      let subRight = last;
+      if (part.more) {
+        subRight = last + 30;
+        arrowRight(s, subRight, Y_SUB);
+        s.text(subRight + 4, Y_SUB + 4, `Blatt ${links.subTo}`, { size: 9 });
+        marks.push(subRight + 4 + textWidth(`Blatt ${links.subTo}`, 9));
+      }
+      if (children.length) {
+        s.line(subLeft, Y_SUB, subRight, Y_SUB, ' stroke-width="2.5"');
+        children.forEach((c, i) => {
           const cx = first + COL * i;
           drawCircuit(s, c, cx, Y_SUB);
           columns.push(circuitColumn(c, cx));
         });
       } else {
-        columns.push({ x, name: '', cells: {} });
+        columns.push({ x: first, name: '', cells: {} });
       }
       col += n;
     } else {
@@ -193,33 +308,45 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     }
   }
 
-  // Rechte Kante des Spaltenrasters und des gesamten Inhalts (inkl. Beschriftung neben RCD/ÜSS)
-  const tableRight = FIRST_X + COL * Math.max(col, 1) - COL / 2 + extra;
-  const contentRight = Math.max(tableRight, labelRight, ...drops.map((x) => x + 90), FEED_X + 150);
-  const tableBottom = Y_TAB + ROWS.length * ROW_H + NAME_H;
-
-  // Einspeisung
+  // Einspeisung (nur auf Blatt 1)
   const feed = plan.feed;
-  s.line(FEED_X, Y_FEED_TOP, FEED_X, plan.mainSwitch ? Y_MS - 25 : Y_BUS);
-  if (feed?.cable) strokes(s, FEED_X, Y_FEED_TOP + 25, Math.min(feed.cable.cores, 5));
-  const feedText: string[] = [];
-  if (feed?.cable) feedText.push(`${feed.cable.type ? feed.cable.type + ' ' : ''}${feed.cable.cores}x${formatNumber(feed.cable.crossSection)}`);
-  if (feed?.source) feedText.push(`von ${feed.source}`);
-  if (feed?.fuse) feedText.push(`Vorsicherung ${formatNumber(feed.fuse)} A`);
-  s.text(FEED_X + 12, Y_FEED_TOP - 6, 'Zuleitung', { size: 10, bold: true });
-  feedText.forEach((t, i) => s.text(FEED_X + 12, Y_FEED_TOP + 8 + i * 12, t, { size: 9 }));
-  if (plan.mainSwitch) {
-    contact(s, FEED_X, Y_MS, 'switch');
-    s.line(FEED_X, Y_MS + 25, FEED_X, Y_BUS);
-    s.text(FEED_X + 14, Y_MS + 2, plan.mainSwitch.bmk, { size: 10, bold: true });
-    s.text(FEED_X + 14, Y_MS + 14, `Hauptschalter ${formatNumber(plan.mainSwitch.ratedCurrent)}A ${plan.mainSwitch.poles}p`, { size: 9 });
+  if (pageIndex === 0) {
+    s.line(FEED_X, Y_FEED_TOP, FEED_X, plan.mainSwitch ? Y_MS - 25 : Y_BUS);
+    if (feed?.cable) strokes(s, FEED_X, Y_FEED_TOP + 25, Math.min(feed.cable.cores, 5));
+    const feedText: string[] = [];
+    if (feed?.cable) feedText.push(`${feed.cable.type ? feed.cable.type + ' ' : ''}${feed.cable.cores}x${formatNumber(feed.cable.crossSection)}`);
+    if (feed?.source) feedText.push(`von ${feed.source}`);
+    if (feed?.fuse) feedText.push(`Vorsicherung ${formatNumber(feed.fuse)} A`);
+    s.text(FEED_X + 12, Y_FEED_TOP - 6, 'Zuleitung', { size: 10, bold: true });
+    feedText.forEach((t, i) => s.text(FEED_X + 12, Y_FEED_TOP + 8 + i * 12, t, { size: 9 }));
+    if (plan.mainSwitch) {
+      contact(s, FEED_X, Y_MS, 'switch');
+      s.line(FEED_X, Y_MS + 25, FEED_X, Y_BUS);
+      s.text(FEED_X + 14, Y_MS + 2, plan.mainSwitch.bmk, { size: 10, bold: true });
+      s.text(FEED_X + 14, Y_MS + 14, `Hauptschalter ${formatNumber(plan.mainSwitch.ratedCurrent)}A ${plan.mainSwitch.poles}p`, { size: 9 });
+    }
   }
 
-  // Sammelschiene; die Netzangabe steht links über der Schiene, dort kreuzt keine Abgangsleitung
-  const busRight = Math.max(FEED_X + 40, ...drops);
-  s.line(FEED_X, Y_BUS, busRight, Y_BUS, ' stroke-width="3"');
-  s.raw(`<circle cx="${FEED_X}" cy="${Y_BUS}" r="2.5" fill="black"/>`);
-  s.text(FEED_X + 12, Y_BUS - 8, '3/N/PE ~ 400/230 V 50 Hz', { size: 9 });
+  // Sammelschiene; die Netzangabe steht links über der Schiene, dort kreuzt keine Abgangsleitung.
+  // Auf Folgeblättern kommt sie von links („von Blatt n“), auf weiterführenden endet sie mit Pfeil.
+  if (pageIndex === 0 || drops.length) {
+    let busRight = Math.max(FEED_X + 40, ...drops);
+    if (links.busTo) {
+      busRight = Math.max(...drops) + 30;
+      arrowRight(s, busRight, Y_BUS);
+      s.text(busRight + 4, Y_BUS + 4, `Blatt ${links.busTo}`, { size: 9 });
+      marks.push(busRight + 4 + textWidth(`Blatt ${links.busTo}`, 9));
+    }
+    s.line(FEED_X, Y_BUS, busRight, Y_BUS, ' stroke-width="3"');
+    if (pageIndex === 0) s.raw(`<circle cx="${FEED_X}" cy="${Y_BUS}" r="2.5" fill="black"/>`);
+    else s.text(FEED_X - 6, Y_BUS + 4, `von Blatt ${links.busFrom}`, { size: 9, anchor: 'end' });
+    s.text(FEED_X + 12, Y_BUS - 8, '3/N/PE ~ 400/230 V 50 Hz', { size: 9 });
+  }
+
+  // Rechte Kante des Spaltenrasters und des gesamten Inhalts (inkl. Beschriftung neben RCD/ÜSS und Verweisen)
+  const tableRight = FIRST_X + COL * Math.max(col, 1) - COL / 2 + extra;
+  const contentRight = Math.max(tableRight, labelRight, ...drops.map((x) => x + 90), ...marks, FEED_X + 150);
+  const tableBottom = Y_TAB + ROWS.length * ROW_H + NAME_H;
 
   // Beschriftungstabelle
   const tableLeft = 10;
@@ -251,7 +378,8 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   // --- Blatt ------------------------------------------------------------------------
   // Immer im Seitenverhältnis A4 quer (bedruckbarer Bereich), damit der Ausdruck die Seite füllt.
   // Die Schaltung steht mittig auf dem Blatt, Rahmen und Schriftfeld am Rand. Bei wenigen
-  // Stromkreisen bleibt der Maßstab gleich, es wird nur mehr Rand gelassen.
+  // Stromkreisen bleibt der Maßstab gleich, es wird nur mehr Rand gelassen. Die Höhe des Inhalts
+  // ist auf allen Planblättern gleich (auch ohne Zuleitung), damit der Maßstab übereinstimmt.
   const content = { left: tableLeft, top: Y_FEED_TOP - 20, right: contentRight, bottom: tableBottom };
   const contentW = content.right - content.left;
   const contentH = content.bottom - content.top;
@@ -265,6 +393,6 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   const areaH = titleTop - TITLE_GAP - SHEET_MARGIN;
   const dy = Math.round(SHEET_MARGIN + (areaH - contentH) / 2 - content.top);
 
-  const info: SheetInfo = { kind: 'Einpoliger Übersichtsschaltplan', label: 'Schaltplan', ...opts.sheet };
-  return sheet(plan, opts.date ?? '', info, width, height, [`<g transform="translate(${dx} ${dy})">`, ...s.parts, '</g>']);
+  const sheetInfo: SheetInfo = { kind: 'Einpoliger Übersichtsschaltplan', label: 'Schaltplan', number: info.number, total: info.total };
+  return sheet(plan, info.date ?? '', sheetInfo, width, height, [`<g transform="translate(${dx} ${dy})">`, ...s.parts, '</g>']);
 }

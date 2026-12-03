@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Kommandozeile: stromplan <plan.strom> [-o plan.svg] [--blaetter]
-// Gibt die Prüfergebnisse aus und schreibt den Plan als SVG. Mit --blaetter zusätzlich
-// Stromkreisliste und Stückliste als plan-2.svg, plan-3.svg … Exit-Code 1 bei Fehlern (für CI).
+// Gibt die Prüfergebnisse aus und schreibt den Plan als SVG; bei vielen Stromkreisen hat er
+// Folgeblätter (plan-2.svg, plan-3.svg …). Mit --blaetter zusätzlich Stromkreisliste und
+// Stückliste als weitere fortlaufend nummerierte Dateien. Exit-Code 1 bei Fehlern (für CI).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -16,13 +17,13 @@ if (!input || args.includes('-h') || args.includes('--help')) {
 }
 const output = oIdx >= 0 ? args[oIdx + 1] : input.replace(/\.[^.]+$/, '') + '.svg';
 
-const { diagnostics, sheets } = compile(readFileSync(input, 'utf8'), { date: new Date().toLocaleDateString('de-DE') });
+const { diagnostics, sheets, planSheets } = compile(readFileSync(input, 'utf8'), { date: new Date().toLocaleDateString('de-DE') });
 const icon = { fehler: 'FEHLER ', warnung: 'WARNUNG', hinweis: 'HINWEIS' } as const;
 for (const d of diagnostics) {
   console.error(`${basename(input)}${d.line ? ':' + d.line : ''}  ${icon[d.severity]}  ${d.message}`);
 }
 const all = args.includes('--blaetter');
-const written = (all ? sheets : sheets.slice(0, 1)).map((svg, i) => {
+const written = (all ? sheets : planSheets).map((svg, i) => {
   const file = i === 0 ? output : output.replace(/(\.svg)?$/i, `-${i + 1}.svg`);
   writeFileSync(file, svg);
   return file;

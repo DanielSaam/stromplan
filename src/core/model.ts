@@ -88,6 +88,13 @@ export interface Rcd {
 
 export type Group = Rcd | Circuit | Spd;
 
+/**
+ * Höchstzahl an Abgängen (Spalten) je Planblatt, wenn im Plan nichts angegeben ist.
+ * Bei 14 Spalten reicht das Blatt in Mindestgröße (A4 quer) ohne Verkleinerung, die Schrift
+ * bleibt im Ausdruck so groß wie auf den Listenblättern. ÜSS zählt mit, weil er eine Spalte belegt.
+ */
+export const DEFAULT_COLUMNS_PER_SHEET = 14;
+
 export interface Plan {
   title?: string;
   project?: string;
@@ -97,6 +104,8 @@ export interface Plan {
   feed?: Feed;
   mainSwitch?: MainSwitch;
   groups: Group[];
+  /** Höchstzahl an Abgängen je Planblatt (`kreise je blatt 12`); ohne Angabe gilt der Standardwert */
+  columnsPerSheet?: number;
   /** Zeilen der Kopfangaben, damit Formulare sie ändern können */
   headerLines: Partial<Record<HeaderKey, number>>;
 }
