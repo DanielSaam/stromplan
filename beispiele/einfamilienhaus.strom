@@ -1,0 +1,29 @@
+# Beispiel: Unterverteilung eines Einfamilienhauses
+# Zeilen mit # sind Kommentare. Eingerückte Zeilen gehören zum RCD darüber.
+
+projekt "Einfamilienhaus Muster"
+verteiler "UV Erdgeschoss"
+bearbeiter "D. M."
+datum 03.12.2026
+verlegeart C
+
+zuleitung NYM-J 5x10 von "Zählerschrank" 35A
+hauptschalter 63A 3p
+üss typ 2
+
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Küche Arbeitsfläche links"  NYM-J 3x2,5 14m 2kW
+  ls B16 L2 "Küche Arbeitsfläche rechts" NYM-J 3x2,5 16m 2kW
+  ls B16 3p "Herd"                       NYM-J 5x2,5 8m 7,5kW
+  ls B16 L3 "Geschirrspüler"             NYM-J 3x2,5 9m 2kW
+
+rcd 40A 30mA typ A 4p:
+  ls B10 L1 "Licht Wohnen/Essen"         NYM-J 3x1,5 22m
+  ls B16 L2 "Steckdosen Wohnen"          NYM-J 3x2,5 25m
+  ls B16 L3 "Steckdosen Flur/WC"         NYM-J 3x2,5 18m
+  ls B10 L3 "Licht Flur/WC/Außen"        NYM-J 3x1,5 30m
+
+rcbo B16 30mA typ A L1 "Bad"             NYM-J 3x2,5 12m
+rcbo B16 30mA typ A L2 "Waschmaschine"   NYM-J 3x2,5 10m 2,2kW
+rcbo B16 30mA typ A L3 "Trockner"        NYM-J 3x2,5 10m 2,5kW
+rcbo B16 30mA typ B 3p "Wallbox Garage"  NYM-J 5x6 25m 11kW

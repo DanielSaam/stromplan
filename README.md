@@ -1,1 +1,166 @@
 # stromplan
+
+Verteilerpläne für die Hausinstallation **aus Text erzeugen und automatisch prüfen**:
+Zuleitung, Hauptschalter, Überspannungsschutz, RCD, RCBO (FI/LS) und LS.
+
+Links schreibt man, wie der Verteiler aufgebaut ist, rechts erscheint sofort der einpolige
+Übersichtsschaltplan mit Beschriftungstabelle und Schriftfeld. Darunter stehen Prüfergebnisse,
+Phasenbelastung, Stromkreisliste und Stückliste.
+
+```
+projekt "Einfamilienhaus Muster"
+verteiler "UV Erdgeschoss"
+
+zuleitung NYM-J 5x10 von "Zählerschrank" 35A
+hauptschalter 63A 3p
+üss typ 2
+
+rcd 40A 30mA typ A 4p:
+  ls B16 L1 "Küche Arbeitsfläche"  NYM-J 3x2,5 14m 2kW
+  ls B16 3p "Herd"                 NYM-J 5x2,5 8m 7,5kW
+  ls B10 L3 "Licht Wohnen/Essen"   NYM-J 3x1,5 22m
+
+rcbo B16 30mA typ A L1 "Bad"       NYM-J 3x2,5 12m
+rcbo B16 30mA typ B 3p "Wallbox"   NYM-J 5x6 25m 11kW
+```
+
+Ein vollständiges Beispiel liegt in [`beispiele/einfamilienhaus.strom`](beispiele/einfamilienhaus.strom).
+Daraus erzeugter Plan:
+
+![Verteilerplan des Beispiels](beispiele/einfamilienhaus.svg)
+
+## Konzept
+
+1. **Das Modell ist die Wahrheit.** Der Text beschreibt den Verteiler als Baum
+   (Zuleitung → Hauptschalter → RCD → LS → Stromkreis). Zeichnung, Listen und Prüfungen
+   werden daraus abgeleitet. Es gibt keine Linien, die „nur gezeichnet“ sind.
+2. **Automatisches Layout.** Weil ein Verteiler ein Baum ist, kann das Programm ihn immer
+   gleich und sauber anordnen. Man muss nichts verschieben.
+3. **Automatische Prüfungen.** Typische Planungsfehler werden beim Tippen gemeldet, mit
+   Zeilennummer. Ein Klick auf die Meldung springt zur Zeile.
+4. **Text statt Maus.** Pläne lassen sich schnell schreiben, kopieren, als Vorlage verwenden
+   und mit Git versionieren.
+
+Aufbau des Codes:
+
+| Datei | Aufgabe |
+|---|---|
+| `src/core/model.ts` | Datenmodell (Verteiler, RCD, Stromkreis, Leitung …) |
+| `src/core/parser.ts` | Text → Modell, inkl. automatischer BMK-Vergabe |
+| `src/core/checks.ts` | Prüfungen, Strombelastbarkeit, Spannungsfall, Phasenbelastung |
+| `src/core/lists.ts` | Stromkreisliste, Stückliste, Platzbedarf in TE |
+| `src/core/render.ts` | Modell → SVG (einpoliger Übersichtsschaltplan) |
+| `src/web/` | Web-Oberfläche (Editor + Live-Vorschau) |
+| `src/cli.ts` | Kommandozeile, z.B. für CI |
+
+Der Kern (`src/core`) hat keine Abhängigkeiten und läuft im Browser wie in Node.
+
+## Syntax
+
+Eine Zeile pro Element. Die **Reihenfolge der Angaben in einer Zeile ist egal**; erkannt wird
+an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen Kommentar ein.
+
+### Schlüsselwörter
+
+| Schlüsselwort | Beispiel |
+|---|---|
+| `projekt`, `verteiler`, `bearbeiter` | `verteiler "UV Erdgeschoss"` |
+| `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
+| `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
+| `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung) |
+| `hauptschalter` | `hauptschalter 63A 3p` |
+| `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
+| `rcd` | `rcd 40A 30mA typ A 4p:` (2p mit Phase: `rcd 25A 30mA typ A 2p L1:`) |
+| `ls` | `ls B16 L1 "Küche" NYM-J 3x2,5 14m 2kW` |
+| `rcbo` | `rcbo B16 30mA typ A L3 "Bad" NYM-J 3x2,5` |
+
+### Angaben
+
+| Form | Bedeutung |
+|---|---|
+| `B16`, `C10`, `D20` … | Auslösecharakteristik und Nennstrom |
+| `40A` | Bemessungsstrom (RCD, Hauptschalter) bzw. Vorsicherung (Zuleitung) |
+| `30mA` | Bemessungsfehlerstrom |
+| `typ A`, `typA` | RCD-Typ: AC, A, F, B, B+ |
+| `L1`, `L2`, `L3` | Außenleiter (Wechselstrom) |
+| `3p` | Drehstrom bzw. Polzahl (`2p`, `4p` beim RCD) |
+| `NYM-J 3x2,5` | Leitung (Typ optional, auch `5G2,5`) |
+| `14m` | Leitungslänge (für den Spannungsfall) |
+| `2kW` | Leistung (für Phasenbelastung und Spannungsfall) |
+| `-F12` | eigenes Betriebsmittelkennzeichen, sonst automatisch (`-Q1`, `-F1`, `-F2` …) |
+| `verlegeart B2` | Verlegeart nur für diesen Stromkreis |
+| `ohne-rcd` | Stromkreis bewusst ohne RCD (unterdrückt die Warnung) |
+| `wallbox` | Ladepunkt (wird auch an „Wallbox“, „Ladestation“ … im Namen erkannt) |
+| `dc-erkennung` | Wallbox mit eingebauter 6-mA-DC-Fehlerstromerkennung |
+
+## Prüfungen
+
+| Stufe | Prüfung |
+|---|---|
+| Fehler | Unbekannte Schlüsselwörter/Angaben, doppelte BMK, Einrückung ohne RCD |
+| Fehler | Nennstrom des LS größer als Strombelastbarkeit Iz der Leitung (je Verlegeart) |
+| Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4) |
+| Fehler | Zuleitung zu hoch abgesichert |
+| Fehler | 2-poliger RCD mit Stromkreisen auf verschiedenen Phasen oder mit Drehstromkreis |
+| Warnung | Stromkreis ohne RCD ≤ 30 mA (DIN VDE 0100-410), außer mit `ohne-rcd` |
+| Warnung | Ladepunkt ohne RCD Typ B bzw. ohne DC-Fehlerstromerkennung (DIN VDE 0100-722) |
+| Warnung | RCD Typ AC (in Deutschland nicht zulässig, DIN VDE 0100-530) |
+| Warnung | Spannungsfall im Endstromkreis über 3 % (DIN 18015-1) |
+| Warnung | Angegebene Leistung größer als Nennstrom; LS größer als RCD; Hauptschalter kleiner als Vorsicherung |
+| Hinweis | Kein ÜSS, Phase oder Leitung fehlt, Schieflast über 4,6 kVA (VDE-AR-N 4100) |
+
+Rechengrundlagen:
+
+- **Strombelastbarkeit:** Richtwerte nach IEC 60364-5-52 (entspricht DIN VDE 0298-4) für Kupfer,
+  PVC, 30 °C Umgebung, **ohne Häufung**. 2 belastete Adern bei Wechselstrom, 3 bei Drehstrom.
+- **Spannungsfall:** κ = 56 m/(Ω·mm²), cos φ = 1. Strom aus der angegebenen Leistung, sonst der
+  Nennstrom des Schutzorgans (ungünstigster Fall). Der Grenzwert von 3 % gilt nach DIN 18015-1
+  für den gesamten Weg ab Zähler; geprüft wird hier nur der Endstromkreis.
+- **Teilungseinheiten:** Richtwerte je Gerät (LS 1p = 1 TE, RCD 4p = 4 TE, FI/LS 1+N = 2 TE …).
+
+> Die Prüfungen sind eine Planungshilfe. Sie ersetzen nicht die Bemessung und Prüfung durch
+> eine Elektrofachkraft (z.B. Häufung, Umgebungstemperatur, Abschaltbedingungen, Selektivität).
+
+## Benutzung
+
+Voraussetzung: Node.js ≥ 20.
+
+```bash
+npm install
+```
+
+Web-Oberfläche mit Live-Vorschau starten:
+
+```bash
+npm run dev
+```
+
+Statische Version bauen (Ordner `dist/`, lässt sich auf jedem Webserver ablegen):
+
+```bash
+npm run build
+```
+
+Plan auf der Kommandozeile prüfen und als SVG speichern (Exit-Code 1 bei Fehlern):
+
+```bash
+npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg
+```
+
+Tests und Typprüfung:
+
+```bash
+npm test && npm run typecheck
+```
+
+PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern
+(A4 quer: Seite 1 der Plan, danach Prüfung und Listen).
+
+## Ideen für die nächsten Versionen
+
+- Mehrere Verteiler (Zählerschrank → UV EG → UV OG) mit Verweisen
+- Beschriftungsstreifen für die Hutschiene zum Ausdrucken
+- Allpolige Darstellung (L1/L2/L3/N/PE einzeln)
+- Häufung und Umgebungstemperatur in der Querschnittsprüfung, Abschaltbedingung/Schleifenimpedanz
+- Automatische Phasenverteilung als Vorschlag
+- Editor mit Syntaxhervorhebung und Autovervollständigung

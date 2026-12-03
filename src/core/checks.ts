@@ -1,0 +1,227 @@
+// Automatische Prüfungen. Sie ersetzen nicht die Prüfung durch eine Elektrofachkraft,
+// fangen aber typische Planungs- und Tippfehler ab.
+
+import { allCircuits, formatNumber, PHASES } from './model';
+import type { Circuit, Diagnostic, Phase, Plan, Verlegeart } from './model';
+
+/**
+ * Strombelastbarkeit Iz in A, Kupfer, PVC-Isolierung, 30 °C Umgebung, ohne Häufung.
+ * Richtwerte nach IEC 60364-5-52 (entspricht DIN VDE 0298-4 bei 30 °C).
+ * Index: Querschnitt → [2 belastete Adern, 3 belastete Adern]
+ */
+const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35];
+const IZ: Record<Verlegeart, [number[], number[]]> = {
+  A1: [[14.5, 19.5, 26, 34, 46, 61, 80, 99], [13.5, 18, 24, 31, 42, 56, 73, 89]],
+  A2: [[14, 18.5, 25, 32, 43, 57, 75, 92], [13, 17.5, 23, 29, 39, 52, 68, 83]],
+  B1: [[17.5, 24, 32, 41, 57, 76, 101, 125], [15.5, 21, 28, 36, 50, 68, 89, 110]],
+  B2: [[16.5, 23, 30, 38, 52, 69, 90, 111], [15, 20, 27, 34, 46, 62, 80, 99]],
+  C: [[19.5, 27, 36, 46, 63, 85, 112, 138], [17.5, 24, 32, 41, 57, 76, 96, 119]],
+  E: [[22, 30, 40, 51, 70, 94, 119, 148], [18.5, 25, 34, 43, 60, 80, 101, 126]],
+};
+
+export function ampacity(crossSection: number, verlegeart: Verlegeart, loadedConductors: 2 | 3): number | undefined {
+  const i = SECTIONS.indexOf(crossSection);
+  if (i < 0) return undefined;
+  return IZ[verlegeart][loadedConductors === 2 ? 0 : 1][i];
+}
+
+/** Leitfähigkeit Kupfer in m/(Ω·mm²) */
+const KAPPA = 56;
+/** Grenzwert Spannungsfall nach DIN 18015-1 (Zähler bis Verbraucher) in % */
+export const MAX_VOLTAGE_DROP = 3;
+/** Zulässige Schieflast nach VDE-AR-N 4100 in VA */
+export const MAX_UNBALANCE = 4600;
+
+/** Betriebsstrom: aus der Leistung, sonst der Nennstrom des Schutzorgans (ungünstigster Fall). */
+export function operatingCurrent(c: Circuit): number {
+  if (c.power !== undefined) return c.threePhase ? c.power / (Math.sqrt(3) * 400) : c.power / 230;
+  return c.ratedCurrent;
+}
+
+/** Spannungsfall des Endstromkreises in %, oder undefined wenn Länge/Leitung fehlen. */
+export function voltageDrop(c: Circuit): number | undefined {
+  if (c.length === undefined || !c.cable) return undefined;
+  const i = operatingCurrent(c);
+  const a = c.cable.crossSection;
+  if (c.threePhase) return ((Math.sqrt(3) * c.length * i) / (KAPPA * a) / 400) * 100;
+  return ((2 * c.length * i) / (KAPPA * a) / 230) * 100;
+}
+
+const WALLBOX = /wallbox|ladestation|ladepunkt|e-auto|ladesäule/i;
+
+export function isWallbox(c: Circuit): boolean {
+  return c.flags.has('wallbox') || (c.name !== undefined && WALLBOX.test(c.name));
+}
+
+export interface PhaseLoad {
+  phase: Phase;
+  circuits: number;
+  /** Summe der angegebenen Leistungen in W (Drehstrom anteilig 1/3) */
+  power: number;
+}
+
+export function phaseLoads(plan: Plan): PhaseLoad[] {
+  const loads = PHASES.map((phase) => ({ phase, circuits: 0, power: 0 }));
+  for (const { circuit } of allCircuits(plan)) {
+    for (const p of circuit.phases) {
+      const l = loads[PHASES.indexOf(p)];
+      l.circuits++;
+      if (circuit.power) l.power += circuit.power / circuit.phases.length;
+    }
+  }
+  return loads;
+}
+
+function a(n: number) {
+  return `${formatNumber(n)} A`;
+}
+
+export function check(plan: Plan): Diagnostic[] {
+  const d: Diagnostic[] = [];
+  const circuits = allCircuits(plan);
+  const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity);
+
+  // --- Einspeisung -----------------------------------------------------------
+  if (!plan.feed) {
+    d.push({ severity: 'hinweis', message: 'Keine Zuleitung angegeben' });
+  } else {
+    const f = plan.feed;
+    if (f.cable && f.fuse) {
+      const iz = ampacity(f.cable.crossSection, plan.verlegeart, 3);
+      if (iz !== undefined && f.fuse > iz) {
+        d.push({
+          severity: 'fehler',
+          line: f.line,
+          message: `Zuleitung ${formatNumber(f.cable.crossSection)} mm² (Verlegeart ${plan.verlegeart}) ist mit ${a(f.fuse)} zu hoch abgesichert (Iz = ${a(iz)})`,
+        });
+      }
+    }
+    if (f.cable && f.cable.cores < 5) {
+      d.push({ severity: 'hinweis', line: f.line, message: `Zuleitung mit ${f.cable.cores} Adern: für einen Drehstrom-Verteiler mit N und PE sind 5 Adern üblich` });
+    }
+  }
+  if (plan.mainSwitch && plan.feed?.fuse && plan.mainSwitch.ratedCurrent < plan.feed.fuse) {
+    d.push({
+      severity: 'warnung',
+      line: plan.mainSwitch.line,
+      message: `Hauptschalter (${a(plan.mainSwitch.ratedCurrent)}) ist kleiner als die Vorsicherung (${a(plan.feed.fuse)}) und damit nicht gegen Überlast geschützt`,
+    });
+  }
+  if (!plan.groups.some((g) => g.kind === 'spd')) {
+    d.push({ severity: 'hinweis', message: 'Kein Überspannungsschutz (ÜSS) geplant. In Neuanlagen ist er nach DIN VDE 0100-443/-534 in der Regel gefordert' });
+  }
+  if (!circuits.length) d.push({ severity: 'hinweis', message: 'Noch keine Stromkreise angelegt' });
+
+  // --- RCDs ------------------------------------------------------------------
+  for (const g of plan.groups) {
+    if (g.kind !== 'rcd' && g.kind !== 'rcbo') continue;
+    const type = g.rcdType!;
+    if (type === 'AC') {
+      d.push({ severity: 'warnung', line: g.line, message: `${g.bmk}: RCD Typ AC ist in Deutschland nicht zulässig (DIN VDE 0100-530), mindestens Typ A verwenden` });
+    }
+    if (g.kind !== 'rcd') continue;
+    if (!g.children.length) d.push({ severity: 'warnung', line: g.line, message: `${g.bmk}: RCD ohne Stromkreise` });
+    if (upstream !== Infinity && upstream > g.ratedCurrent) {
+      d.push({
+        severity: 'hinweis',
+        line: g.line,
+        message: `${g.bmk}: Vorgeschaltete Absicherung (${a(upstream)}) größer als Bemessungsstrom des RCD (${a(g.ratedCurrent)}). Überlastschutz des RCD über Herstellerangaben bzw. Gleichzeitigkeit prüfen`,
+      });
+    }
+    if (g.poles === 2) {
+      const phases = new Set(g.children.flatMap((c) => (c.threePhase ? [] : c.phases)));
+      if (g.phase) phases.add(g.phase);
+      if (phases.size > 1) {
+        d.push({ severity: 'fehler', line: g.line, message: `${g.bmk}: 2-poliger RCD führt nur einen Außenleiter, die Stromkreise liegen aber auf ${[...phases].sort().join(', ')}` });
+      }
+    }
+  }
+
+  // --- Stromkreise -----------------------------------------------------------
+  for (const { circuit: c, rcd } of circuits) {
+    const label = `${c.bmk}${c.name ? ` (${c.name})` : ''}`;
+    const va = c.verlegeart ?? plan.verlegeart;
+
+    if (!c.threePhase && !c.phases.length) d.push({ severity: 'hinweis', line: c.line, message: `${label}: Phase nicht angegeben (L1, L2 oder L3)` });
+
+    if (!c.cable) {
+      d.push({ severity: 'hinweis', line: c.line, message: `${label}: Leitung nicht angegeben, Querschnitt kann nicht geprüft werden` });
+    } else {
+      const need = c.threePhase ? 4 : 3;
+      if (c.cable.cores < need) {
+        d.push({
+          severity: 'fehler',
+          line: c.line,
+          message: `${label}: ${c.cable.cores} Adern reichen nicht, ${c.threePhase ? 'Drehstrom braucht mindestens 4 (L1, L2, L3, PE), mit N 5' : 'Wechselstrom braucht 3 (L, N, PE)'}`,
+        });
+      }
+      const iz = ampacity(c.cable.crossSection, va, c.threePhase ? 3 : 2);
+      if (iz === undefined) {
+        d.push({ severity: 'hinweis', line: c.line, message: `${label}: Für ${formatNumber(c.cable.crossSection)} mm² ist keine Belastbarkeit hinterlegt` });
+      } else if (c.ratedCurrent > iz) {
+        d.push({
+          severity: 'fehler',
+          line: c.line,
+          message: `${label}: ${c.characteristic}${formatNumber(c.ratedCurrent)} an ${formatNumber(c.cable.crossSection)} mm² ist zu hoch, Iz = ${a(iz)} bei Verlegeart ${va} (ohne Häufung)`,
+        });
+      }
+    }
+
+    if (c.power !== undefined && operatingCurrent(c) > c.ratedCurrent) {
+      d.push({ severity: 'warnung', line: c.line, message: `${label}: Leistung ${formatNumber(c.power / 1000)} kW ergibt ${a(operatingCurrent(c))}, mehr als der Nennstrom ${a(c.ratedCurrent)}` });
+    }
+
+    const du = voltageDrop(c);
+    if (du !== undefined && du > MAX_VOLTAGE_DROP) {
+      d.push({
+        severity: 'warnung',
+        line: c.line,
+        message: `${label}: Spannungsfall ${formatNumber(du)} % im Endstromkreis, über ${MAX_VOLTAGE_DROP} % (DIN 18015-1, gesamter Weg ab Zähler)`,
+      });
+    }
+
+    // Fehlerstromschutz
+    const residual = c.kind === 'rcbo' ? c.residualCurrent! : rcd?.residualCurrent;
+    const rcdType = c.kind === 'rcbo' ? c.rcdType : rcd?.rcdType;
+    const protectedBy30 = residual !== undefined && residual <= 30;
+    if (!protectedBy30 && !c.flags.has('ohne-rcd')) {
+      d.push({
+        severity: 'warnung',
+        line: c.line,
+        message: `${label}: Kein RCD ≤ 30 mA vorgeschaltet. Für Steckdosen bis 32 A und Beleuchtung in Wohnungen gefordert (DIN VDE 0100-410). Falls bewusst so geplant: „ohne-rcd“ ergänzen`,
+      });
+    }
+
+    if (rcd) {
+      if (c.ratedCurrent > rcd.ratedCurrent) {
+        d.push({ severity: 'warnung', line: c.line, message: `${label}: Nennstrom ${a(c.ratedCurrent)} größer als Bemessungsstrom des RCD ${rcd.bmk} (${a(rcd.ratedCurrent)})` });
+      }
+      if (c.threePhase && rcd.poles === 2) {
+        d.push({ severity: 'fehler', line: c.line, message: `${label}: Drehstromkreis hinter 2-poligem RCD ${rcd.bmk}` });
+      }
+    }
+
+    if (isWallbox(c) && rcdType !== 'B' && rcdType !== 'B+' && !c.flags.has('dc-erkennung')) {
+      d.push({
+        severity: 'warnung',
+        line: c.line,
+        message: `${label}: Ladepunkt braucht RCD Typ B oder Typ A mit 6 mA DC-Fehlerstromerkennung (DIN VDE 0100-722). Hat die Wallbox die DC-Erkennung eingebaut: „dc-erkennung“ ergänzen`,
+      });
+    }
+  }
+
+  // --- Phasenverteilung ------------------------------------------------------
+  const loads = phaseLoads(plan);
+  if (loads.some((l) => l.power > 0)) {
+    const max = Math.max(...loads.map((l) => l.power));
+    const min = Math.min(...loads.map((l) => l.power));
+    if (max - min > MAX_UNBALANCE) {
+      d.push({
+        severity: 'hinweis',
+        message: `Schieflast: angegebene Leistungen je Phase unterscheiden sich um ${formatNumber((max - min) / 1000)} kW (Grenze für gleichzeitige Last nach VDE-AR-N 4100: 4,6 kVA)`,
+      });
+    }
+  }
+
+  return d;
+}

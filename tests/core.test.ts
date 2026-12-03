@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ampacity, billOfMaterials, compile, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
+import type { Circuit, Diagnostic, Rcd } from '../src/core/index';
+
+const messages = (ds: Diagnostic[], severity?: Diagnostic['severity']) =>
+  ds.filter((d) => !severity || d.severity === severity).map((d) => d.message);
+
+/** Kopf ohne Hinweise auf fehlende Zuleitung / ÜSS. */
+const HEAD = 'zuleitung NYM-J 5x10 von "Zählerschrank" 35A\nhauptschalter 63A 3p\nüss typ 2\n';
+
+describe('Parser', () => {
+  it('liest das Beispiel ohne Fehler', () => {
+    const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
+    const { diagnostics, plan, svg } = compile(src);
+    expect(messages(diagnostics, 'fehler')).toEqual([]);
+    expect(plan.title).toBe('UV Erdgeschoss');
+    expect(plan.groups).toHaveLength(7);
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('Wallbox Garage');
+  });
+
+  it('erkennt Angaben unabhängig von der Reihenfolge', () => {
+    const { plan, diagnostics } = parse('rcd 40A typ A 30mA:\n  ls "Küche" NYM-J 3x2,5 L2 B16 18m 2,5kW');
+    expect(diagnostics.filter((d) => d.severity === 'fehler')).toEqual([]);
+    const rcd = plan.groups[0] as Rcd;
+    expect(rcd).toMatchObject({ kind: 'rcd', ratedCurrent: 40, residualCurrent: 30, rcdType: 'A', poles: 4 });
+    expect(rcd.children[0]).toMatchObject({
+      characteristic: 'B',
+      ratedCurrent: 16,
+      phases: ['L2'],
+      name: 'Küche',
+      cable: { type: 'NYM-J', cores: 3, crossSection: 2.5 },
+      length: 18,
+      power: 2500,
+    });
+  });
+
+  it('ordnet eingerückte Zeilen dem RCD zu und beendet den Block beim Ausrücken', () => {
+    const { plan } = parse('rcd 40A 30mA typ A:\n  ls B16 L1\n  ls B16 L2\nls B10 L3 ohne-rcd');
+    expect(plan.groups).toHaveLength(2);
+    expect((plan.groups[0] as Rcd).children).toHaveLength(2);
+    expect(plan.groups[1].kind).toBe('ls');
+  });
+
+  it('vergibt BMK fortlaufend und überspringt selbst vergebene', () => {
+    const { plan } = parse('hauptschalter 63A\nrcd 40A 30mA typ A:\n  ls B16 L1 -F2\n  ls B16 L2\nrcbo B16 30mA typ A L3');
+    const rcd = plan.groups[0] as Rcd;
+    expect(plan.mainSwitch!.bmk).toBe('-Q1');
+    expect(rcd.bmk).toBe('-F1');
+    expect(rcd.children.map((c) => c.bmk)).toEqual(['-F2', '-F3']);
+    expect(plan.groups[1].bmk).toBe('-F4');
+  });
+
+  it('meldet doppelte BMK', () => {
+    const { diagnostics } = parse('ls B16 L1 -F1\nls B16 L2 -F1');
+    expect(messages(diagnostics, 'fehler')).toContain('BMK -F1 ist bereits in Zeile 1 vergeben');
+  });
+
+  it('meldet unbekannte Schlüsselwörter und Angaben mit Zeilennummer', () => {
+    const { diagnostics } = parse('verteiler "X"\nsteckdose B16\nls B16 L1 blau');
+    expect(diagnostics).toContainEqual(expect.objectContaining({ severity: 'fehler', line: 2 }));
+    expect(diagnostics).toContainEqual({ severity: 'fehler', line: 3, message: 'Unbekannte Angabe „blau“' });
+  });
+
+  it('meldet eingerückte Zeilen ohne RCD', () => {
+    const { diagnostics } = parse('ls B16 L1\n  ls B16 L2');
+    expect(diagnostics).toContainEqual(expect.objectContaining({ severity: 'fehler', line: 2, message: 'Eingerückte Zeile ohne übergeordneten RCD' }));
+  });
+
+  it('versteht Kommentare, „typ A“ und „typA“ sowie Drehstrom', () => {
+    const { plan, diagnostics } = parse('# Kommentar\nrcbo B16 30mA typB 3p "Wallbox" # Garage');
+    expect(diagnostics.filter((d) => d.severity === 'fehler')).toEqual([]);
+    const c = plan.groups[0] as Circuit;
+    expect(c).toMatchObject({ kind: 'rcbo', rcdType: 'B', threePhase: true, phases: ['L1', 'L2', 'L3'], name: 'Wallbox' });
+  });
+});
+
+describe('Prüfungen', () => {
+  const check = (body: string) => compile(HEAD + body).diagnostics;
+
+  it('ein sauberer Plan hat keine Fehler und Warnungen', () => {
+    const ds = check('rcd 40A 30mA typ A:\n  ls B16 L1 "Steckdosen" NYM-J 3x2,5 10m');
+    expect(ds.filter((d) => d.severity !== 'hinweis')).toEqual([]);
+  });
+
+  it('Querschnitt zu klein für den LS', () => {
+    const ds = check('rcd 40A 30mA typ A:\n  ls B20 L1 NYM-J 3x1,5');
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('B20 an 1,5 mm² ist zu hoch, Iz = 19,5 A')]);
+  });
+
+  it('berücksichtigt die Verlegeart', () => {
+    expect(ampacity(1.5, 'B2', 2)).toBe(16.5);
+    expect(ampacity(1.5, 'A1', 2)).toBe(14.5);
+    const ds = check('rcd 40A 30mA typ A:\n  ls B16 L1 NYM-J 3x1,5 verlegeart A1');
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('Verlegeart A1')]);
+  });
+
+  it('zu wenige Adern', () => {
+    const ds = check('rcd 40A 30mA typ A:\n  ls B16 3p NYM-J 3x2,5');
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('3 Adern reichen nicht')]);
+  });
+
+  it('fehlender RCD wird gewarnt, außer mit ohne-rcd', () => {
+    expect(messages(check('ls B16 L1 NYM-J 3x2,5'), 'warnung')).toEqual([expect.stringContaining('Kein RCD ≤ 30 mA')]);
+    expect(messages(check('ls B16 L1 NYM-J 3x2,5 ohne-rcd'), 'warnung')).toEqual([]);
+    expect(messages(check('rcd 40A 300mA typ A:\n  ls B16 L1 NYM-J 3x2,5'), 'warnung')).toEqual([expect.stringContaining('Kein RCD ≤ 30 mA')]);
+  });
+
+  it('Wallbox braucht Typ B oder DC-Erkennung', () => {
+    const typA = 'rcbo B16 30mA typ A 3p "Wallbox" NYM-J 5x6';
+    expect(messages(check(typA), 'warnung')).toEqual([expect.stringContaining('Ladepunkt braucht RCD Typ B')]);
+    expect(messages(check(typA + ' dc-erkennung'), 'warnung')).toEqual([]);
+    expect(messages(check('rcbo B16 30mA typ B 3p "Wallbox" NYM-J 5x6'), 'warnung')).toEqual([]);
+  });
+
+  it('Typ AC wird gewarnt', () => {
+    expect(messages(check('rcd 40A 30mA typ AC:\n  ls B16 L1 NYM-J 3x2,5'), 'warnung')).toEqual([expect.stringContaining('Typ AC')]);
+  });
+
+  it('2-poliger RCD mit Stromkreisen auf verschiedenen Phasen', () => {
+    const ds = check('rcd 40A 30mA typ A 2p:\n  ls B16 L1 NYM-J 3x2,5\n  ls B16 L2 NYM-J 3x2,5');
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('2-poliger RCD führt nur einen Außenleiter')]);
+  });
+
+  it('Stromkreise übernehmen die Phase eines 2-poligen RCD', () => {
+    const { plan } = parse('rcd 25A 30mA typ A 2p L2:\n  ls B16 NYM-J 3x2,5');
+    expect((plan.groups[0] as Rcd).children[0].phases).toEqual(['L2']);
+  });
+
+  it('Drehstrom hinter 2-poligem RCD', () => {
+    const ds = check('rcd 40A 30mA typ A 2p:\n  ls B16 3p NYM-J 5x2,5');
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('Drehstromkreis hinter 2-poligem RCD')]);
+  });
+
+  it('Zuleitung zu hoch abgesichert', () => {
+    const ds = compile('zuleitung NYM-J 5x6 63A\nüss typ 2').diagnostics;
+    expect(messages(ds, 'fehler')).toEqual([expect.stringContaining('Zuleitung 6 mm²')]);
+  });
+
+  it('Hauptschalter kleiner als Vorsicherung', () => {
+    const ds = compile('zuleitung NYM-J 5x16 63A\nhauptschalter 40A\nüss typ 2').diagnostics;
+    expect(messages(ds, 'warnung')).toEqual([expect.stringContaining('Hauptschalter (40 A) ist kleiner als die Vorsicherung')]);
+  });
+
+  it('Spannungsfall', () => {
+    const { plan } = parse('ls B16 L1 NYM-J 3x1,5 40m');
+    const du = voltageDrop(plan.groups[0] as Circuit)!;
+    // 2 · 40 m · 16 A / (56 · 1,5 mm²) / 230 V = 6,63 %
+    expect(du).toBeCloseTo(6.63, 2);
+    expect(messages(check('rcd 40A 30mA typ A:\n  ls B10 L1 NYM-J 3x1,5 40m'), 'warnung')).toEqual([expect.stringContaining('Spannungsfall')]);
+  });
+
+  it('Phasenbelastung und Schieflast', () => {
+    const body = 'rcd 40A 30mA typ A:\n  ls B16 L1 NYM-J 3x2,5 3kW\n  ls B16 L1 NYM-J 3x2,5 3,5kW\n  ls B16 3p NYM-J 5x2,5 6kW';
+    const { plan, diagnostics } = compile(HEAD + body);
+    expect(phaseLoads(plan)).toEqual([
+      { phase: 'L1', circuits: 3, power: 8500 },
+      { phase: 'L2', circuits: 1, power: 2000 },
+      { phase: 'L3', circuits: 1, power: 2000 },
+    ]);
+    expect(messages(diagnostics, 'hinweis')).toContainEqual(expect.stringContaining('Schieflast'));
+  });
+});
+
+describe('Listen', () => {
+  it('Stückliste und Platzbedarf', () => {
+    const { plan } = parse(HEAD + 'rcd 40A 30mA typ A:\n  ls B16 L1\n  ls B16 L2\n  ls B16 3p\nrcbo B16 30mA typ A L3');
+    expect(billOfMaterials(plan)).toEqual([
+      { count: 1, description: 'Hauptschalter 63 A 3-polig', te: 3 },
+      { count: 1, description: 'Überspannungsschutz Typ 2', te: 4 },
+      { count: 1, description: 'RCD 40 A / 30 mA Typ A 4-polig', te: 4 },
+      { count: 2, description: 'LS B16 1-polig', te: 1 },
+      { count: 1, description: 'LS B16 3-polig', te: 3 },
+      { count: 1, description: 'FI/LS B16 30mA Typ A 1+N-polig', te: 2 },
+    ]);
+    expect(spaceRequirement(plan)).toEqual({ te: 18, rows: 2 });
+  });
+});

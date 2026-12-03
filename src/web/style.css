@@ -1,0 +1,365 @@
+:root {
+  --bg: #f4f5f7;
+  --panel: #fff;
+  --border: #d5d8de;
+  --text: #1d2026;
+  --muted: #646b78;
+  --accent: #1f5fbf;
+  --fehler: #c62828;
+  --warnung: #b26a00;
+  --hinweis: #3c6aa8;
+  --mono: ui-monospace, 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.toolbar h1 {
+  font-size: 18px;
+  margin: 0;
+}
+.subtitle {
+  color: var(--muted);
+  font-size: 13px;
+}
+.spacer {
+  flex: 1;
+}
+button,
+.button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+button:hover,
+.button:hover {
+  border-color: var(--accent);
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(340px, 38%) 1fr;
+  min-height: 0;
+}
+
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  min-height: 0;
+  background: var(--panel);
+}
+.editor {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+.gutter {
+  margin: 0;
+  padding: 10px 8px 10px 0;
+  min-width: 44px;
+  text-align: right;
+  color: #9aa1ad;
+  background: #fafbfc;
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  user-select: none;
+  font: inherit;
+}
+.gutter span {
+  display: inline-block;
+  font-weight: bold;
+  padding-left: 14px;
+  background-repeat: no-repeat;
+  background-position: 4px center;
+  background-size: 7px 7px;
+}
+.gutter .mark-fehler {
+  color: var(--fehler);
+  background-image: radial-gradient(circle, var(--fehler) 60%, transparent 62%);
+}
+.gutter .mark-warnung {
+  color: var(--warnung);
+  background-image: radial-gradient(circle, var(--warnung) 60%, transparent 62%);
+}
+.gutter .mark-hinweis {
+  color: var(--hinweis);
+}
+textarea {
+  flex: 1;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 10px 12px;
+  font: inherit;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.help {
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  max-height: 45%;
+  overflow: auto;
+}
+.help summary {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.help pre {
+  margin: 0;
+  padding: 0 12px 12px;
+  font-family: var(--mono);
+  line-height: 1.5;
+}
+.help i {
+  color: var(--muted);
+}
+
+.output-pane {
+  overflow: auto;
+  padding: 16px;
+  min-width: 0;
+}
+.plan {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  overflow: auto;
+}
+.plan {
+  cursor: zoom-in;
+}
+.plan.zoom {
+  cursor: zoom-out;
+}
+.plan.zoom svg {
+  max-width: none;
+}
+.plan svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.reports {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+.reports > section {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+.reports .wide {
+  grid-column: 1 / -1;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+.summary {
+  font-weight: normal;
+  font-size: 13px;
+  margin-left: 8px;
+}
+.ok {
+  color: #2e7d32;
+}
+.sev-fehler {
+  color: var(--fehler);
+}
+.sev-warnung {
+  color: var(--warnung);
+}
+.sev-hinweis {
+  color: var(--hinweis);
+}
+
+.diagnostics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.diagnostics li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 4px;
+  border-bottom: 1px solid #eef0f3;
+  color: var(--text);
+}
+.diagnostics li[data-line] {
+  cursor: pointer;
+}
+.diagnostics li[data-line]:hover,
+tr[data-line]:hover {
+  background: #f1f5fc;
+  cursor: pointer;
+}
+.badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+}
+.sev-fehler .badge {
+  background: var(--fehler);
+}
+.sev-warnung .badge {
+  background: var(--warnung);
+}
+.sev-hinweis .badge {
+  background: var(--hinweis);
+}
+.line {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.disclaimer {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid #eef0f3;
+  white-space: nowrap;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+td {
+  font-variant-numeric: tabular-nums;
+}
+#phases td:last-child {
+  width: 50%;
+  min-width: 80px;
+}
+.bar {
+  height: 10px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+#space {
+  font-size: 13px;
+  color: var(--muted);
+}
+#circuits,
+#bom {
+  display: block;
+  overflow-x: auto;
+}
+
+@media (max-width: 900px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  .editor-pane {
+    height: 50vh;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  body {
+    height: auto;
+    display: block;
+    background: #fff;
+  }
+  .toolbar,
+  .editor-pane,
+  .disclaimer {
+    display: none;
+  }
+  main {
+    display: block;
+  }
+  .output-pane {
+    padding: 0;
+    overflow: visible;
+  }
+  .plan,
+  .plan.zoom svg {
+    max-width: 100%;
+  }
+  .plan {
+    border: 0;
+    padding: 0;
+    break-after: page;
+  }
+  .plan svg {
+    width: 100%;
+    max-height: 185mm;
+  }
+  .reports {
+    display: block;
+  }
+  .reports > section {
+    border: 0;
+    padding: 0;
+    margin-bottom: 8mm;
+    break-inside: avoid;
+  }
+  .diagnostics li {
+    cursor: auto;
+  }
+}
