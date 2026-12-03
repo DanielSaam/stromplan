@@ -1025,6 +1025,31 @@ button.link {
   }
 }
 
+/* Schmale Bildschirme: Die Seite selbst scrollt nie, nur die Bereiche darin. Sonst kann
+   Android beim Ziehen (Überscrollen, Zurückspringen nach der Tastatur) die ganze Seite
+   verschieben, und die Umschaltleiste unten rutscht aus dem Bild. */
+@media screen and (max-width: 900px) {
+  html {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  body {
+    position: fixed;
+    inset: 0;
+    height: auto;
+    overflow: hidden;
+  }
+  .form-view,
+  .output-pane,
+  .help,
+  textarea {
+    overscroll-behavior: contain;
+  }
+  .pane-tabs {
+    flex: none;
+  }
+}
+
 /* Handy: Befehle hinter „☰ Menü“, damit oben Platz für den Plan bleibt */
 @media (max-width: 760px) {
   .toolbar {
