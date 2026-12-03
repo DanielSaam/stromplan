@@ -165,7 +165,7 @@ rcd 40A 30mA typ A 4p:
 - Die Leistung der Unterverteilung zählt in der Phasenbelastung des versorgenden Verteilers mit,
   wenn am Abgang keine eigene Leistung steht.
 - BMK zählen je Verteiler ab `-Q1`/`-F1`.
-- Blätter: je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
+- Blätter: vorne das Titelblatt, dann je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
   Stückliste über alle Verteiler. Die Blattnummern laufen durch das ganze Projekt.
 - Ältere Dateien mit einem Verteiler gelten unverändert: Eine Zeile `verteiler` benennt den
   laufenden Verteiler, solange er noch keinen Namen hat.
@@ -235,7 +235,8 @@ Schrift im Ausdruck lesbar bleibt). Sie werden als `einfamilienhaus-2.svg` … m
 Getrennt wird zwischen Gruppen; nur ein RCD mit mehr Kreisen als auf ein Blatt passen läuft
 mit „Fortsetzung“ auf das nächste Blatt weiter.
 
-Zusätzlich Stromkreisliste, Stückliste und Beschriftungsstreifen als weitere, fortlaufend nummerierte Blätter speichern:
+Alle Blätter (Titelblatt, Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen) fortlaufend nummeriert speichern;
+die Dateinummer ist die Blattnummer, also `einfamilienhaus.svg` = Titelblatt, `einfamilienhaus-2.svg` = Plan usw.:
 
 ```bash
 npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaetter
@@ -243,8 +244,12 @@ npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaette
 
 PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern. Gedruckt werden
 nur fertige Blätter im Format A4 quer, alle mit Rahmen, Schriftfeld und „Blatt n von m“:
-zuerst der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung), die Stückliste (mit
+zuerst das Titelblatt, dann der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung), die Stückliste (mit
 Platzbedarf) und die Beschriftungsstreifen. Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
+
+Das Titelblatt (Blatt 1) zeigt Projektname, Anlage, Auftraggeber, Ersteller, Datum und Umfang,
+ein Inhaltsverzeichnis aller Blätter mit Blattnummern (je Verteiler gruppiert) sowie ein Feld für den
+Änderungsstand und die Unterschrift. Die Druckansicht zeigt weiterhin nur den Plan.
 
 ### Beschriftungsstreifen für die Hutschiene
 

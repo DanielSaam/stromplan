@@ -185,18 +185,20 @@ describe('Druckblätter', () => {
 
   it('erzeugt Plan, Stromkreisliste, Stückliste und Beschriftung mit Blattnummern', () => {
     const { sheets, svg } = compile(src, { date: '01.01.2027' });
-    expect(sheets).toHaveLength(4);
-    expect(sheets[0]).toBe(svg);
-    expect(sheets[0]).toContain('1 von 4');
-    expect(sheets[1]).toContain('Stromkreisliste');
-    expect(sheets[1]).toContain('2 von 4');
-    expect(sheets[1]).toContain('Wallbox Garage');
-    expect(sheets[1]).toContain('Phasenbelastung');
-    expect(sheets[2]).toContain('Stückliste');
-    expect(sheets[2]).toContain('3 von 4');
-    expect(sheets[3]).toContain('>Beschriftungsstreifen<');
-    expect(sheets[3]).toContain('4 von 4');
-    expect(sheets[2]).toContain('Platzbedarf: 35 TE');
+    expect(sheets).toHaveLength(5);
+    expect(sheets[0]).toContain('>Titelblatt<');
+    expect(sheets[0]).toContain('1 von 5');
+    expect(sheets[1]).toBe(svg);
+    expect(sheets[1]).toContain('2 von 5');
+    expect(sheets[2]).toContain('Stromkreisliste');
+    expect(sheets[2]).toContain('3 von 5');
+    expect(sheets[2]).toContain('Wallbox Garage');
+    expect(sheets[2]).toContain('Phasenbelastung');
+    expect(sheets[3]).toContain('Stückliste');
+    expect(sheets[3]).toContain('4 von 5');
+    expect(sheets[4]).toContain('>Beschriftungsstreifen<');
+    expect(sheets[4]).toContain('5 von 5');
+    expect(sheets[3]).toContain('Platzbedarf: 35 TE');
     for (const s of sheets) expect(s).toContain('UV Erdgeschoss');
   });
 
@@ -204,7 +206,7 @@ describe('Druckblätter', () => {
     let text = HEAD + 'rcd 40A 30mA typ A:\n';
     for (let i = 1; i <= 70; i++) text += `  ls B16 L1 "Kreis ${i}" NYM-J 3x2,5\n`;
     const { sheets } = compile(text);
-    const lists = sheets.filter((s) => s.includes('>Stromkreisliste<'));
+    const lists = sheets.slice(1).filter((s) => s.includes('>Stromkreisliste<'));
     expect(lists.length).toBeGreaterThan(1);
     expect(sheets.at(-1)).toContain(`${sheets.length} von ${sheets.length}`);
     for (const s of lists) expect(s).toContain('>Schutzorgan<');
@@ -216,9 +218,10 @@ describe('Druckblätter', () => {
 
   it('liefert auch für einen leeren Plan druckbare Blätter', () => {
     const { sheets } = compile('');
-    expect(sheets).toHaveLength(4);
-    expect(sheets[1]).toContain('Keine Einträge.');
-    expect(sheets[3]).toContain('Keine Einträge.');
+    expect(sheets).toHaveLength(5);
+    expect(sheets[0]).toContain('>Stromlaufplan<');
+    expect(sheets[2]).toContain('Keine Einträge.');
+    expect(sheets[4]).toContain('Keine Einträge.');
   });
 });
 
@@ -287,7 +290,7 @@ describe('Planblätter', () => {
     const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
     const { planSheets, sheets } = compile(src);
     expect(planSheets).toHaveLength(1);
-    expect(sheets).toHaveLength(4);
+    expect(sheets).toHaveLength(5);
   });
 
   it('verteilt 48 Stromkreise an RCD-Grenzen auf mehrere Blätter gleicher Größe', () => {
@@ -297,18 +300,18 @@ describe('Planblätter', () => {
     expect(pages.map(columns)).toEqual([13, 12, 12, 12]);
     for (const p of pages) for (const part of p) expect(part.continued || part.more).toBeFalsy();
     expect(planSheets).toHaveLength(4);
-    expect(sheets.slice(0, 4)).toEqual(planSheets);
-    expect(sheets[4]).toContain('>Stromkreisliste<');
-    planSheets.forEach((s, i) => expect(s).toContain(`>${i + 1} von ${sheets.length}<`));
+    expect(sheets.slice(1, 5)).toEqual(planSheets);
+    expect(sheets[5]).toContain('>Stromkreisliste<');
+    planSheets.forEach((s, i) => expect(s).toContain(`>${i + 2} von ${sheets.length}<`));
     // gleicher Maßstab wie ein einzelnes Blatt: keines wird breiter als die Mindestgröße
     for (const s of planSheets) expect(width(s)).toBe(1319);
     // Zuleitung nur auf Blatt 1, Sammelschiene mit Verweisen
     expect(planSheets[0]).toContain('>Zuleitung<');
     expect(planSheets[1]).not.toContain('>Zuleitung<');
-    expect(planSheets[0]).toContain('>Blatt 2<');
-    expect(planSheets[1]).toContain('>von Blatt 1<');
-    expect(planSheets[3]).toContain('>von Blatt 3<');
-    expect(planSheets[3]).not.toContain('>Blatt 5<');
+    expect(planSheets[0]).toContain('>Blatt 3<');
+    expect(planSheets[1]).toContain('>von Blatt 2<');
+    expect(planSheets[3]).toContain('>von Blatt 4<');
+    expect(planSheets[3]).not.toContain('>Blatt 6<');
     // jeder Stromkreis genau einmal
     const all = planSheets.join('');
     for (let n = 1; n <= 48; n++) expect(all.split(`>Kreis ${n}<`).length - 1).toBe(1);
@@ -322,8 +325,8 @@ describe('Planblätter', () => {
     expect(pages[1][0]).toMatchObject({ more: true, continued: true });
     expect(pages[2][0]).toMatchObject({ more: false, continued: true });
     expect(planSheets[1]).toContain('>-F2 Fortsetzung<');
-    expect(planSheets[1]).toContain('>von Blatt 1<');
-    expect(planSheets[1]).toContain('>Blatt 3<');
+    expect(planSheets[1]).toContain('>von Blatt 2<');
+    expect(planSheets[1]).toContain('>Blatt 4<');
     // nur ein RCD-Symbol (Blatt 1); auf den Folgeblättern hängt nichts an der Sammelschiene
     expect(planSheets[1]).not.toContain('3/N/PE');
   });
@@ -380,7 +383,7 @@ describe('Beschriftungsstreifen', () => {
 
   it('ist maßhaltig: Blatt in mm, Feldbreite = TE × 17,5 mm', () => {
     const { sheets } = compile(src);
-    const svg = sheets[3];
+    const svg = sheets[4];
     expect(svg).toMatch(/<svg[^>]* width="274mm" height="188mm" viewBox="0 0 1319 905"/);
     // Hutschiene 12 TE = 210 mm
     expect(svg).toContain(`width="${Math.round(12 * TE_MM * UNITS_PER_MM * 100) / 100}"`);
@@ -390,7 +393,7 @@ describe('Beschriftungsstreifen', () => {
     expect(svg).toContain('>Küche<');
     expect(svg).toContain('Kontrollmaß');
     // die übrigen Blätter behalten ihre Pixelgröße
-    expect(sheets[1]).toMatch(/<svg[^>]* width="1319" height="905"/);
+    expect(sheets[2]).toMatch(/<svg[^>]* width="1319" height="905"/);
   });
 
   it('bricht Namen auf die Feldbreite um und kürzt zu lange Texte', () => {
@@ -405,5 +408,35 @@ describe('Beschriftungsstreifen', () => {
     const word = fitLines('Unterverteilungszuleitung', max, size, 3);
     expect(word.length).toBeGreaterThan(1);
     expect(word[0].endsWith('-')).toBe(true);
+  });
+});
+
+describe('Titelblatt', () => {
+  const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
+
+  it('steht vorne mit Projektangaben und Inhaltsverzeichnis', () => {
+    const { sheets } = compile(src, { date: '01.01.2027' });
+    const t = sheets[0];
+    expect(t).toContain('>Einfamilienhaus Muster<');
+    expect(t).toContain('>Musterweg 1, 12345 Musterstadt<');
+    expect(t).toContain('>Familie Muster<');
+    expect(t).toContain('>Elektro Muster GmbH, D. M.<');
+    expect(t).toContain('>Änderungsstand<');
+    // Inhalt: jede Blattart mit Blattnummer
+    for (const [k, n] of [['Titelblatt', 1], ['Einpoliger Übersichtsschaltplan', 2], ['Stromkreisliste', 3], ['Stückliste', 4], ['Beschriftungsstreifen', 5]] as const) {
+      expect(t).toMatch(new RegExp(`>${k}<[\\s\\S]*?>${n}<`));
+    }
+  });
+
+  it('gruppiert das Inhaltsverzeichnis nach Verteilern und nennt Blattbereiche', () => {
+    let text = 'projekt "P"\nverteiler "HV"\nrcd 40A 30mA typ A:\n';
+    for (let i = 1; i <= 30; i++) text += `  ls B16 L1 "Kreis ${i}"\n`;
+    text += 'ls B32 3p nach "UV"\nverteiler "UV"\nls B16 L1 "X"\n';
+    const { sheets } = compile(text);
+    const t = sheets[0];
+    expect(t).toMatch(/>HV<[\s\S]*?>Einpoliger Übersichtsschaltplan<[\s\S]*?>2–4</);
+    expect(t).toContain('>UV<');
+    expect(t).toContain('>Stückliste gesamt (alle Verteiler)<');
+    expect(t).toContain(`>${sheets.length}<`);
   });
 });

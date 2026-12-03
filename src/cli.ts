@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Kommandozeile: stromplan <plan.strom> [-o plan.svg] [--blaetter]
 // Gibt die Prüfergebnisse aus und schreibt den Plan als SVG; bei vielen Stromkreisen hat er
-// Folgeblätter (plan-2.svg, plan-3.svg …). Mit --blaetter zusätzlich Stromkreisliste, Stückliste
-// und Beschriftungsstreifen (in mm, maßhaltig) als weitere fortlaufend nummerierte Dateien. Exit-Code 1 bei Fehlern (für CI).
+// Folgeblätter (plan-2.svg, plan-3.svg …). Mit --blaetter alle Blätter: Titelblatt (plan.svg), Plan,
+// Stromkreisliste, Stückliste und Beschriftungsstreifen (in mm, maßhaltig); Dateinummer = Blattnummer. Exit-Code 1 bei Fehlern (für CI).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';

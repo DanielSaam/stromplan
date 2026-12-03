@@ -1,4 +1,4 @@
-// Druckblätter: Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen als SVG-Blätter (A4 quer) mit gemeinsamem
+// Druckblätter: Titelblatt, Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen als SVG-Blätter (A4 quer) mit gemeinsamem
 // Rahmen, Schriftfeld und fortlaufender Blattnummer. Lange Listen laufen auf Folgeblätter weiter.
 
 import { MAX_UNBALANCE, phaseLoads } from './checks';
@@ -398,6 +398,149 @@ function totalBomPages(plans: Plan[]): Svg[] {
   return paginate(table, after);
 }
 
+// --- Titelblatt ----------------------------------------------------------------------
+
+/** Eintrag im Inhaltsverzeichnis: Überschrift (Verteiler) oder Blattart mit Blattbereich. */
+export interface TocEntry {
+  title: string;
+  from?: number;
+  to?: number;
+  /** Überschriftzeile (Name des Verteilers) */
+  group?: boolean;
+}
+
+const range = (e: TocEntry) => (e.from === undefined ? '' : e.to !== undefined && e.to > e.from ? `${e.from}–${e.to}` : String(e.from));
+
+/**
+ * Titelblatt (Projektseite): Projektname groß, Projektangaben, Inhaltsverzeichnis aller Blätter
+ * (je Verteiler gruppiert), Feld für Änderungsstand und Freigabe. Gleicher Rahmen und gleiches
+ * Schriftfeld wie die übrigen Blätter.
+ */
+function titlePage(plans: Plan[], toc: TocEntry[], date: string): Svg {
+  const s = new Svg();
+  const p = plans[0];
+  const name = (x: Plan) => x.title ?? `Verteiler ${x.index + 1}`;
+  const circuits = plans.reduce((n, x) => n + allCircuits(x).length, 0);
+  const sheets = toc.reduce((n, e) => Math.max(n, e.to ?? e.from ?? 0), 0);
+
+  // Kopf: Dokumentart, Projektname, Anlage
+  const top = SHEET_MARGIN + 20;
+  s.text(LEFT, top + 18, 'Elektroinstallation · Stromlaufpläne', { size: 14 });
+  const project = p.project ?? (plans.length === 1 && p.title ? p.title : 'Stromlaufplan');
+  const big = wrap(project, 46, 2);
+  big.forEach((l, i) => s.text(LEFT, top + 62 + i * 40, l, { size: 34, bold: true }));
+  let y = top + 62 + (big.length - 1) * 40;
+  if (p.site) {
+    y += 34;
+    s.text(LEFT, y, p.site, { size: 18 });
+  }
+  y += 24;
+  s.raw('<g stroke-width="1.2">');
+  s.line(LEFT, y, RIGHT, y);
+  s.raw('</g>');
+
+  const bodyTop = y + 28;
+  const colGap = 60;
+  const leftW = 520;
+  const tocX = LEFT + leftW + colGap;
+
+  // Projektangaben (links)
+  const facts: [string, string][] = [
+    ['Projekt', p.project ?? ''],
+    ['Anlage', p.site ?? ''],
+    ['Auftraggeber', p.client ?? ''],
+    ['Erstellt von', [p.company, p.author].filter(Boolean).join(', ')],
+    ['Datum', p.date ?? date],
+    ['Verteiler', plans.map(name).join(', ')],
+    ['Umfang', `${sheets} Blätter, ${circuits} Stromkreis${circuits === 1 ? '' : 'e'}`],
+  ];
+  s.text(LEFT, bodyTop, 'Projektangaben', { size: 13, bold: true });
+  let fy = bodyTop + 12;
+  const labelW = 120;
+  s.raw('<g stroke-width="0.4">');
+  s.line(LEFT, fy, LEFT + leftW, fy);
+  s.raw('</g>');
+  for (const [k, v] of facts) {
+    const lines = wrap(v || '–', fits(leftW - labelW, 12), 2);
+    const h = lines.length * 16 + 10;
+    s.text(LEFT + 2, fy + 18, k, { size: 11, bold: true });
+    lines.forEach((l, i) => s.text(LEFT + labelW, fy + 18 + i * 16, l, { size: 12 }));
+    fy += h;
+    s.raw('<g stroke-width="0.4">');
+    s.line(LEFT, fy, LEFT + leftW, fy);
+    s.raw('</g>');
+  }
+
+  // Änderungsstand und Freigabe (links unten, zum Ausfüllen von Hand)
+  const revRows = 3;
+  const rowH = 22;
+  const signH = 46;
+  const revTop = TABLE_BOTTOM - (HEAD_H + revRows * rowH) - 18 - signH;
+  if (revTop > fy + 24) {
+    s.text(LEFT, revTop - 10, 'Änderungsstand', { size: 13, bold: true });
+    const cols: [string, number][] = [['Index', 60], ['Änderung', 280], ['Datum', 90], ['Name', 90]];
+    s.raw(`<rect x="${LEFT}" y="${revTop}" width="${leftW}" height="${HEAD_H}" fill="#e8e8e8" stroke="none"/>`);
+    s.raw('<g stroke-width="0.6">');
+    s.raw(`<rect x="${LEFT}" y="${revTop}" width="${leftW}" height="${HEAD_H + revRows * rowH}" fill="none"/>`);
+    for (let i = 0; i <= revRows; i++) s.line(LEFT, revTop + HEAD_H + i * rowH, LEFT + leftW, revTop + HEAD_H + i * rowH);
+    let cx = LEFT;
+    cols.forEach(([, w], i) => {
+      if (i) s.line(cx, revTop, cx, revTop + HEAD_H + revRows * rowH);
+      cx += w;
+    });
+    s.raw('</g>');
+    cx = LEFT;
+    for (const [h, w] of cols) {
+      s.text(cx + PAD, revTop + 17, h, { size: FONT, bold: true });
+      cx += w;
+    }
+    s.text(LEFT + PAD, revTop + HEAD_H + 15, '0', { size: FONT });
+    s.text(LEFT + 60 + PAD, revTop + HEAD_H + 15, 'Erstausgabe', { size: FONT });
+    s.text(LEFT + 340 + PAD, revTop + HEAD_H + 15, p.date ?? date, { size: FONT });
+    if (p.author) s.text(LEFT + 430 + PAD, revTop + HEAD_H + 15, p.author, { size: FONT });
+
+    // Freigabe: Ort/Datum und Unterschrift
+    const sy = TABLE_BOTTOM - signH;
+    const half = leftW / 2 - 15;
+    s.raw('<g stroke-width="0.6">');
+    s.line(LEFT, sy + 28, LEFT + half, sy + 28);
+    s.line(LEFT + leftW - half, sy + 28, LEFT + leftW, sy + 28);
+    s.raw('</g>');
+    s.text(LEFT, sy + 42, 'Ort, Datum', { size: 9 });
+    s.text(LEFT + leftW - half, sy + 42, 'Unterschrift Errichter', { size: 9 });
+  }
+
+  // Inhaltsverzeichnis (rechts)
+  s.text(tocX, bodyTop, 'Inhalt', { size: 13, bold: true });
+  const tocTop = bodyTop + 12;
+  const avail = TABLE_BOTTOM - tocTop;
+  const step = Math.max(11, Math.min(22, Math.floor(avail / Math.max(1, toc.length))));
+  const size = step >= 20 ? 12 : step >= 15 ? 10 : 8;
+  const maxRows = Math.floor(avail / step);
+  const shown = toc.length > maxRows ? [...toc.slice(0, maxRows - 1), { title: `… weitere ${toc.length - maxRows + 1} Einträge` }] : toc;
+  s.raw('<g stroke-width="0.4">');
+  s.line(tocX, tocTop, RIGHT, tocTop);
+  s.raw('</g>');
+  s.text(RIGHT, tocTop - 4, 'Blatt', { size: 9, anchor: 'end' });
+  shown.forEach((e, i) => {
+    const ty = tocTop + i * step + step * 0.72;
+    const x = e.group ? tocX : tocX + 18;
+    const r = range(e);
+    const maxW = RIGHT - x - 80;
+    let t = e.title;
+    while (t.length > 1 && textWidth(t, size, e.group) > maxW) t = t.slice(0, -2) + '…';
+    s.text(x, ty, t, { size, bold: e.group });
+    if (r) {
+      // Punktlinie zwischen Titel und Blattnummer
+      const x1 = x + textWidth(t, size, e.group) + 8;
+      const x2 = RIGHT - textWidth(r, size, e.group) - 8;
+      if (x2 > x1) s.raw(`<line x1="${x1}" y1="${ty}" x2="${x2}" y2="${ty}" stroke-width="0.8" stroke-dasharray="1 4"/>`);
+      s.text(RIGHT, ty, r, { size, bold: e.group, anchor: 'end' });
+    }
+  });
+  return s;
+}
+
 export interface ProjectSheets {
   /** Alle Planblätter aller Verteiler */
   plan: string[];
@@ -408,7 +551,7 @@ export interface ProjectSheets {
 }
 
 /**
- * Alle Druckblätter eines Projekts. Je Verteiler: Planblätter, Stromkreisliste, Stückliste (bei Bedarf
+ * Alle Druckblätter eines Projekts. Vorne das Titelblatt mit Inhaltsverzeichnis, dann je Verteiler: Planblätter, Stromkreisliste, Stückliste (bei Bedarf
  * mit Folgeblättern) und Beschriftungsstreifen. Bei mehreren Verteilern folgt eine Gesamt-Stückliste.
  * Die Blattnummern laufen durch das ganze Projekt. Jedes Element ist ein vollständiges SVG.
  */
@@ -425,8 +568,9 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
     ] as { kind: string; label?: string; physical?: boolean; pages: Svg[] }[],
   }));
   const totalBom = all.length > 1 ? totalBomPages(all) : [];
+  // Blatt 1 ist das Titelblatt
   const first: number[] = [];
-  let next = 1;
+  let next = 2;
   for (const x of parts) {
     first.push(next);
     next += x.pages.length + x.lists.reduce((n, l) => n + l.pages.length, 0);
@@ -458,8 +602,27 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
     return { plan: planSheets, all: out };
   });
 
-  const sheets = byPlan.flatMap((b) => b.all);
-  const project: Plan = { ...all[0], title: 'Alle Verteiler' };
+  const project: Plan = all.length > 1 ? { ...all[0], title: 'Alle Verteiler' } : all[0];
+
+  // Inhaltsverzeichnis: je Verteiler seine Blattarten mit Blattbereich
+  const toc: TocEntry[] = [{ title: 'Titelblatt', from: 1 }];
+  parts.forEach((x, i) => {
+    if (all.length > 1 || x.plan.title) toc.push({ title: name(x.plan), group: true, from: first[i] });
+    let n = first[i];
+    const add = (title: string, count: number) => {
+      toc.push({ title, from: n, to: n + count - 1 });
+      n += count;
+    };
+    add('Einpoliger Übersichtsschaltplan', x.pages.length);
+    for (const l of x.lists) add(l.kind, l.pages.length);
+  });
+  if (totalBom.length) toc.push({ title: 'Stückliste gesamt (alle Verteiler)', from: next, to: next + totalBom.length - 1 });
+
+  const cover = titlePage(all, toc, date);
+  const sheets = [
+    sheet(project, date, { kind: 'Titelblatt', number: 1, total }, SHEET_W, SHEET_H, cover.parts),
+    ...byPlan.flatMap((b) => b.all),
+  ];
   totalBom.forEach((pg, k) => {
     const s = new Svg();
     titleLine(s, 'Stückliste gesamt', project, k + 1, totalBom.length);

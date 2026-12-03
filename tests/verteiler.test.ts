@@ -79,12 +79,13 @@ describe('Mehrere Verteiler', () => {
     const { sheets, byPlan } = compile(SRC, { date: '01.01.2027' });
     // je Verteiler Plan, Stromkreisliste, Stückliste, Beschriftung; dazu Stückliste gesamt
     expect(byPlan.map((b) => b.all.length)).toEqual([4, 4]);
-    expect(sheets).toHaveLength(9);
-    expect(sheets[0]).toContain('1 von 9');
-    expect(sheets[4]).toContain('5 von 9');
-    expect(sheets[8]).toContain('Stückliste gesamt');
-    expect(byPlan[0].plan[0]).toContain('→ Blatt 5');
-    expect(byPlan[1].plan[0]).toContain('von HV -F2, Blatt 1');
+    expect(sheets).toHaveLength(10);
+    expect(sheets[0]).toContain('>Titelblatt<');
+    expect(sheets[1]).toContain('2 von 10');
+    expect(sheets[5]).toContain('6 von 10');
+    expect(sheets[9]).toContain('Stückliste gesamt');
+    expect(byPlan[0].plan[0]).toContain('→ Blatt 6');
+    expect(byPlan[1].plan[0]).toContain('von HV -F2, Blatt 2');
   });
 
   it('das Beispiel mit Unterverteilungen hat keine Fehler', () => {
