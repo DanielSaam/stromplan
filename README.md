@@ -244,6 +244,32 @@ mit **HTTPS** (ohne HTTPS kein Offline-Betrieb und keine Installation). Vorlagen
 Ohne Docker: Den Inhalt von `dist/` in einen vorhandenen nginx legen und die Regeln aus
 `deploy/nginx.conf` übernehmen (wichtig: `sw.js` mit `Cache-Control: no-cache`).
 
+### GitHub Pages (Spiegel des Gitea-Repos)
+
+Der Build nutzt relative Pfade, läuft also unverändert auch unter einem Unterpfad wie
+`https://<login>.github.io/stromplan/`, inklusive Offline-Betrieb und Installation. Der Workflow
+`.github/workflows/pages.yml` baut und veröffentlicht bei jedem Push auf `main`. Er läuft nur auf
+GitHub; auf Gitea sorgt der Ordner `.gitea/workflows/` dafür, dass er nicht anspringt.
+
+**Achtung:** Im kostenlosen GitHub-Tarif geht Pages nur mit einem **öffentlichen** Repo. Dann ist
+der ganze Quelltext samt Verlauf öffentlich sichtbar. (Pages aus einem privaten Repo braucht
+GitHub Pro.)
+
+1. Auf GitHub ein **leeres** Repo `stromplan` anlegen (ohne README, ohne Lizenz).
+2. Auf GitHub ein Token anlegen: Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → nur Repo `stromplan`, Rechte **Contents: Read and write** und
+   **Workflows: Read and write** (sonst lehnt GitHub den Workflow-Ordner ab).
+3. In Gitea: Repo → Einstellungen → Repository → Spiegel-Einstellungen → Push-Spiegel:
+   URL `https://github.com/<login>/stromplan.git`, Benutzername = GitHub-Login, Passwort = Token,
+   „Synchronisieren, wenn Commits gepusht werden“ anhaken, dann „Jetzt synchronisieren“.
+   (Fehlt der Bereich, ist er in der `app.ini` des Gitea-Servers unter `[mirror]` abgeschaltet.)
+4. Auf GitHub: Repo → Settings → Pages → Build and deployment → Source **GitHub Actions**.
+   Danach unter Actions den Workflow „GitHub Pages“ einmal von Hand starten (Run workflow).
+5. Nach ein bis zwei Minuten läuft die App unter `https://<login>.github.io/stromplan/`.
+
+Jede Adresse hat ihren eigenen Browserspeicher: Ein Plan, der in der App von GitHub Pages liegt,
+ist in der App vom eigenen Server nicht zu sehen (und umgekehrt). Austausch über „Speichern“/„Öffnen“.
+
 ## Ideen für die nächsten Versionen
 
 - Mehrere Verteiler (Zählerschrank → UV EG → UV OG) mit Verweisen
