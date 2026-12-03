@@ -69,7 +69,8 @@ self.addEventListener('fetch', (ev) => {
         let done = false;
         const fallback = () => caches.match('./', { cacheName: CACHE, ignoreVary: true }).then((r) => { if (!done && r) { done = true; resolve(r); } });
         const timer = setTimeout(fallback, 3000);
-        fetch(req)
+        // no-cache: am Browser-Cache vorbei beim Server nachfragen (GitHub Pages hält HTML sonst 10 min)
+        fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
           .then((r) => { clearTimeout(timer); if (!done) { done = true; resolve(r); } })
           .catch(() => { clearTimeout(timer); fallback().then(() => { if (!done) resolve(Response.error()); }); });
       }),
