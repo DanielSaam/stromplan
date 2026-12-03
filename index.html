@@ -112,6 +112,8 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
       </div>
       <div class="print-stage"><div id="print-sheet" class="print-sheet"></div></div>
     </div>
+    <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste), je Blatt eine Seite -->
+    <div id="print-pages" class="print-pages" aria-hidden="true"></div>
     <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>
   </body>

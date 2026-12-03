@@ -177,3 +177,42 @@ describe('Listen', () => {
     expect(spaceRequirement(plan)).toEqual({ te: 18, rows: 2 });
   });
 });
+
+describe('Druckblätter', () => {
+  const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
+
+  it('erzeugt Plan, Stromkreisliste und Stückliste mit Blattnummern', () => {
+    const { sheets, svg } = compile(src, { date: '01.01.2027' });
+    expect(sheets).toHaveLength(3);
+    expect(sheets[0]).toBe(svg);
+    expect(sheets[0]).toContain('1 von 3');
+    expect(sheets[1]).toContain('Stromkreisliste');
+    expect(sheets[1]).toContain('2 von 3');
+    expect(sheets[1]).toContain('Wallbox Garage');
+    expect(sheets[1]).toContain('Phasenbelastung');
+    expect(sheets[2]).toContain('Stückliste');
+    expect(sheets[2]).toContain('3 von 3');
+    expect(sheets[2]).toContain('Platzbedarf: 35 TE');
+    for (const s of sheets) expect(s).toContain('UV Erdgeschoss');
+  });
+
+  it('verteilt lange Stromkreislisten auf Folgeblätter mit wiederholtem Kopf', () => {
+    let text = HEAD + 'rcd 40A 30mA typ A:\n';
+    for (let i = 1; i <= 70; i++) text += `  ls B16 L1 "Kreis ${i}" NYM-J 3x2,5\n`;
+    const { sheets } = compile(text);
+    const lists = sheets.filter((s) => s.includes('>Stromkreisliste<'));
+    expect(lists.length).toBeGreaterThan(1);
+    expect(sheets.at(-1)).toContain(`${sheets.length} von ${sheets.length}`);
+    for (const s of lists) expect(s).toContain('>Schutzorgan<');
+    expect(lists[0]).toContain('Teil 1 von');
+    // jeder Stromkreis genau einmal
+    const all = lists.join('');
+    for (const n of [1, 35, 70]) expect(all.split(`>Kreis ${n}<`).length - 1).toBe(1);
+  });
+
+  it('liefert auch für einen leeren Plan druckbare Blätter', () => {
+    const { sheets } = compile('');
+    expect(sheets).toHaveLength(3);
+    expect(sheets[1]).toContain('Keine Einträge.');
+  });
+});

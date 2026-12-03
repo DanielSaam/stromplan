@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Kommandozeile: stromplan <plan.strom> [-o plan.svg]
-// Gibt die Prüfergebnisse aus und schreibt den Plan als SVG. Exit-Code 1 bei Fehlern (für CI).
+// Kommandozeile: stromplan <plan.strom> [-o plan.svg] [--blaetter]
+// Gibt die Prüfergebnisse aus und schreibt den Plan als SVG. Mit --blaetter zusätzlich
+// Stromkreisliste und Stückliste als plan-2.svg, plan-3.svg … Exit-Code 1 bei Fehlern (für CI).
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -10,17 +11,22 @@ const args = process.argv.slice(2);
 const input = args.find((a) => !a.startsWith('-') && args[args.indexOf(a) - 1] !== '-o');
 const oIdx = args.indexOf('-o');
 if (!input || args.includes('-h') || args.includes('--help')) {
-  console.error('Aufruf: stromplan <plan.strom> [-o plan.svg]');
+  console.error('Aufruf: stromplan <plan.strom> [-o plan.svg] [--blaetter]');
   process.exit(input ? 0 : 2);
 }
 const output = oIdx >= 0 ? args[oIdx + 1] : input.replace(/\.[^.]+$/, '') + '.svg';
 
-const { diagnostics, svg } = compile(readFileSync(input, 'utf8'), { date: new Date().toLocaleDateString('de-DE') });
+const { diagnostics, sheets } = compile(readFileSync(input, 'utf8'), { date: new Date().toLocaleDateString('de-DE') });
 const icon = { fehler: 'FEHLER ', warnung: 'WARNUNG', hinweis: 'HINWEIS' } as const;
 for (const d of diagnostics) {
   console.error(`${basename(input)}${d.line ? ':' + d.line : ''}  ${icon[d.severity]}  ${d.message}`);
 }
-writeFileSync(output, svg);
+const all = args.includes('--blaetter');
+const written = (all ? sheets : sheets.slice(0, 1)).map((svg, i) => {
+  const file = i === 0 ? output : output.replace(/(\.svg)?$/i, `-${i + 1}.svg`);
+  writeFileSync(file, svg);
+  return file;
+});
 const errors = diagnostics.filter((d) => d.severity === 'fehler').length;
-console.error(`${output} geschrieben (${errors} Fehler, ${diagnostics.length - errors} Warnungen/Hinweise)`);
+console.error(`${written.join(', ')} geschrieben (${errors} Fehler, ${diagnostics.length - errors} Warnungen/Hinweise)`);
 process.exit(errors ? 1 : 0);

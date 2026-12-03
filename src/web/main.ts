@@ -73,10 +73,11 @@ function update() {
   const text = source.value;
   save(text);
   last = compile(text, { date: today() });
-  const { plan, diagnostics, svg } = last;
+  const { plan, diagnostics, svg, sheets } = last;
 
   planEl.innerHTML = svg;
   if (previewOpen()) $('print-sheet').innerHTML = svg;
+  $('print-pages').innerHTML = sheets.map((s) => `<div class="print-page">${s}</div>`).join('');
   updateGutter(diagnostics);
   if (view === 'form') formView.render();
 

@@ -320,55 +320,44 @@ td {
   }
 }
 
+/* Druckblätter werden nur beim Drucken gezeigt */
+.print-pages {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 landscape;
     margin: 10mm;
   }
+  html,
   body {
     height: auto;
     display: block;
     background: #fff;
   }
+  /* Gedruckt werden nur die fertigen Blätter: Plan, Stromkreisliste, Stückliste */
   .toolbar,
-  .editor-pane,
-  .disclaimer {
+  main {
     display: none;
   }
-  main {
+  .print-pages {
     display: block;
   }
-  .output-pane {
-    padding: 0;
-    overflow: visible;
-  }
-  .plan,
-  .plan.zoom svg {
-    max-width: 100%;
-  }
-  .plan {
-    border: 0;
-    padding: 0;
+  .print-page {
     break-after: page;
+    break-inside: avoid;
+  }
+  .print-page:last-child {
+    break-after: auto;
   }
   /* Blatt hat das Seitenverhältnis von 277 × 190 mm; etwas Luft gegen Rundung → keine Leerseite */
-  .plan svg {
+  .print-page svg {
+    display: block;
     width: auto;
     height: 188mm;
     max-width: 100%;
     margin: 0 auto;
-  }
-  .reports {
-    display: block;
-  }
-  .reports > section {
-    border: 0;
-    padding: 0;
-    margin-bottom: 8mm;
-    break-inside: avoid;
-  }
-  .diagnostics li {
-    cursor: auto;
   }
 }
 

@@ -6,6 +6,8 @@
 import { formatNumber, formatRcdType } from './model';
 import type { Circuit, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
+import { sheet, Svg, SHEET_MARGIN, SHEET_RATIO, TITLE_GAP, TITLE_H, titleTop as sheetTitleTop, wrap } from './svg';
+import type { SheetInfo } from './svg';
 
 const COL = 76;
 const LM = 110;
@@ -20,35 +22,7 @@ const Y_L2 = 370;
 const Y_TAB = 455;
 const ROW_H = 20;
 const NAME_H = 150;
-/** Seitenverhältnis des bedruckbaren Bereichs von A4 quer mit 10 mm Rand (277 × 190 mm) */
-const SHEET_RATIO = 277 / 190;
-const SHEET_MARGIN = 28;
-const TITLE_H = 80;
-const TITLE_GAP = 24;
 const ROWS = ['BMK', 'Schutzorgan', 'RCD / Typ', 'Phase', 'Leitung', 'Querschnitt', 'Länge', 'Leistung'] as const;
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-class Svg {
-  parts: string[] = [];
-  line(x1: number, y1: number, x2: number, y2: number, extra = '') {
-    this.parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${extra}/>`);
-  }
-  text(x: number, y: number, s: string, opts: { anchor?: 'start' | 'middle' | 'end'; size?: number; bold?: boolean; rotate?: boolean } = {}) {
-    const attrs = [
-      `x="${x}"`,
-      `y="${y}"`,
-      opts.anchor && opts.anchor !== 'start' ? `text-anchor="${opts.anchor}"` : '',
-      opts.size ? `font-size="${opts.size}"` : '',
-      opts.bold ? 'font-weight="bold"' : '',
-      opts.rotate ? `transform="rotate(-90 ${x} ${y})"` : '',
-    ].filter(Boolean);
-    this.parts.push(`<text stroke="none" ${attrs.join(' ')}>${esc(s)}</text>`);
-  }
-  raw(s: string) {
-    this.parts.push(s);
-  }
-}
 
 // --- Symbole (IEC 60617, einpolig) ----------------------------------------------
 // Alle Kontaktsymbole sind um (x, y) zentriert und reichen von y-25 bis y+25.
@@ -103,27 +77,6 @@ interface Column {
   name: string;
 }
 
-function wrap(text: string, max: number, maxLines: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let cur = '';
-  for (const w of words) {
-    if (!cur) cur = w;
-    else if ((cur + ' ' + w).length <= max) cur += ' ' + w;
-    else {
-      lines.push(cur);
-      cur = w;
-    }
-  }
-  if (cur) lines.push(cur);
-  if (lines.length > maxLines) {
-    const kept = lines.slice(0, maxLines);
-    kept[maxLines - 1] = kept[maxLines - 1].slice(0, max - 1) + '…';
-    return kept;
-  }
-  return lines.map((l) => (l.length > max ? l.slice(0, max - 1) + '…' : l));
-}
-
 function circuitColumn(c: Circuit, x: number): Column {
   return {
     x,
@@ -163,6 +116,8 @@ function drawRcdLabel(s: Svg, r: Rcd, x: number) {
 export interface RenderOptions {
   /** Datum im Schriftfeld, falls im Plan keins angegeben ist */
   date?: string;
+  /** Blattnummer im Schriftfeld (z.B. 1 von 3) */
+  sheet?: { number: number; total: number };
 }
 
 export function render(plan: Plan, opts: RenderOptions = {}): string {
@@ -274,43 +229,12 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   const neededH = contentH + SHEET_MARGIN + TITLE_GAP + TITLE_H + SHEET_MARGIN;
   const width = Math.round(Math.max(neededW, neededH * SHEET_RATIO));
   const height = Math.round(Math.max(neededH, width / SHEET_RATIO));
-  const titleTop = height - SHEET_MARGIN - TITLE_H;
+  const titleTop = sheetTitleTop(height);
   // waagerecht mittig, senkrecht mittig im Bereich über dem Schriftfeld
   const dx = Math.round((width - contentW) / 2 - content.left);
   const areaH = titleTop - TITLE_GAP - SHEET_MARGIN;
   const dy = Math.round(SHEET_MARGIN + (areaH - contentH) / 2 - content.top);
 
-  const sheet = new Svg();
-  const tbW = 360;
-  const tbX = width - SHEET_MARGIN - tbW;
-  const date = plan.date ?? opts.date ?? '';
-  const fields: [string, string][] = [
-    ['Projekt', plan.project ?? ''],
-    ['Verteiler', plan.title ?? ''],
-    ['Bearbeiter', plan.author ?? ''],
-    ['Datum', date],
-  ];
-  sheet.raw('<g stroke-width="0.6">');
-  sheet.raw(`<rect x="${tbX}" y="${titleTop}" width="${tbW}" height="${TITLE_H}" fill="none"/>`);
-  for (let i = 1; i < fields.length; i++) sheet.line(tbX, titleTop + i * 20, tbX + tbW, titleTop + i * 20);
-  sheet.line(tbX + 80, titleTop, tbX + 80, titleTop + TITLE_H);
-  sheet.raw('</g>');
-  fields.forEach(([k, v], i) => {
-    sheet.text(tbX + 6, titleTop + i * 20 + 14, k, { size: 10, bold: true });
-    sheet.text(tbX + 86, titleTop + i * 20 + 14, v, { size: k === 'Verteiler' ? 12 : 10, bold: k === 'Verteiler' });
-  });
-  sheet.text(SHEET_MARGIN, height - SHEET_MARGIN, 'Einpoliger Übersichtsschaltplan · erstellt mit stromplan', { size: 8 });
-
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif">`,
-    `<rect x="0" y="0" width="${width}" height="${height}" fill="white"/>`,
-    `<rect x="8" y="8" width="${width - 16}" height="${height - 16}" fill="none" stroke="black" stroke-width="1"/>`,
-    `<g stroke="black" stroke-width="1.5" stroke-linecap="round" fill="black">`,
-    `<g transform="translate(${dx} ${dy})">`,
-    ...s.parts,
-    '</g>',
-    ...sheet.parts,
-    '</g>',
-    '</svg>',
-  ].join('\n');
+  const info: SheetInfo = { kind: 'Einpoliger Übersichtsschaltplan', label: 'Schaltplan', ...opts.sheet };
+  return sheet(plan, opts.date ?? '', info, width, height, [`<g transform="translate(${dx} ${dy})">`, ...s.parts, '</g>']);
 }

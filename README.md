@@ -66,6 +66,8 @@ Aufbau des Codes:
 | `src/core/checks.ts` | Prüfungen, Strombelastbarkeit, Spannungsfall, Phasenbelastung |
 | `src/core/lists.ts` | Stromkreisliste, Stückliste, Platzbedarf in TE |
 | `src/core/render.ts` | Modell → SVG (einpoliger Übersichtsschaltplan) |
+| `src/core/sheets.ts` | Druckblätter: Plan, Stromkreisliste, Stückliste (A4 quer, Folgeblätter bei langen Listen) |
+| `src/core/svg.ts` | Gemeinsame SVG-Bausteine: Blatt mit Rahmen, Schriftfeld und Blattnummer |
 | `src/core/serialize.ts` | Modell → Textzeile (Gegenstück zum Parser) |
 | `src/core/edit.ts` | Textänderungen für das Formular: Zeile ersetzen, einfügen, verschieben, löschen |
 | `src/web/form.ts` | Formular-Ansicht |
@@ -172,8 +174,18 @@ Tests und Typprüfung:
 npm test && npm run typecheck
 ```
 
-PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern
-(A4 quer: Seite 1 der Plan, danach Prüfung und Listen).
+Zusätzlich Stromkreisliste und Stückliste als eigene Blätter speichern
+(`einfamilienhaus-2.svg`, `einfamilienhaus-3.svg` …):
+
+```bash
+npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaetter
+```
+
+PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern. Gedruckt werden
+nur fertige Blätter im Format A4 quer, alle mit Rahmen, Schriftfeld und „Blatt n von m“:
+Blatt 1 der Plan, danach die Stromkreisliste (mit Phasenbelastung) und die Stückliste (mit
+Platzbedarf). Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
+Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
 ## Ideen für die nächsten Versionen
 
