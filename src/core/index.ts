@@ -9,6 +9,8 @@ export { parse } from './parser';
 export { check, ampacity, voltageDrop, phaseLoads, MAX_UNBALANCE, MAX_VOLTAGE_DROP } from './checks';
 export { render } from './render';
 export { circuitList, billOfMaterials, spaceRequirement } from './lists';
+export * from './serialize';
+export * from './edit';
 
 export interface CompileResult {
   plan: Plan;

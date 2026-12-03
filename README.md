@@ -3,9 +3,25 @@
 Verteilerpläne für die Hausinstallation **aus Text erzeugen und automatisch prüfen**:
 Zuleitung, Hauptschalter, Überspannungsschutz, RCD, RCBO (FI/LS) und LS.
 
-Links schreibt man, wie der Verteiler aufgebaut ist, rechts erscheint sofort der einpolige
-Übersichtsschaltplan mit Beschriftungstabelle und Schriftfeld. Darunter stehen Prüfergebnisse,
-Phasenbelastung, Stromkreisliste und Stückliste.
+Links stellt man den Verteiler zusammen, per **Formular mit Buttons** oder als **Text**.
+Rechts erscheint sofort der einpolige Übersichtsschaltplan mit Beschriftungstabelle und
+Schriftfeld. Darunter stehen Prüfergebnisse, Phasenbelastung, Stromkreisliste und Stückliste.
+
+## Bedienung: Formular oder Text
+
+**Formular** (Standard): Der Verteiler erscheint als Liste. Mit „+ RCD mit LS“, „+ FI/LS“,
+„+ LS ohne RCD“, „+ ÜSS“ und „+ LS in …“ legt man Geräte an. Ein Klick auf ein Gerät öffnet
+seine Einstellungen; Werte wie Nennstrom, Querschnitt oder RCD-Typ wählt man aus Listen.
+Mit ↑ ↓ ändert man die Reihenfolge, mit „Hängt an“ setzt man einen LS hinter einen anderen
+RCD, ✕ löscht. Neue Stromkreise bekommen automatisch die am wenigsten belastete Phase.
+Prüfmeldungen stehen direkt am Gerät.
+
+**Text**: Dieselbe Beschreibung als Text (Syntax siehe unten), praktisch zum schnellen
+Tippen, Kopieren und Versionieren.
+
+Beide Ansichten zeigen dasselbe: Das Formular ändert im Hintergrund nur die betroffene
+Textzeile. Kommentare im Text bleiben erhalten. Rückgängig/Wiederholen (↶ ↷, Strg+Z / Strg+Y)
+gilt für beide Ansichten.
 
 ```
 projekt "Einfamilienhaus Muster"
@@ -50,7 +66,10 @@ Aufbau des Codes:
 | `src/core/checks.ts` | Prüfungen, Strombelastbarkeit, Spannungsfall, Phasenbelastung |
 | `src/core/lists.ts` | Stromkreisliste, Stückliste, Platzbedarf in TE |
 | `src/core/render.ts` | Modell → SVG (einpoliger Übersichtsschaltplan) |
-| `src/web/` | Web-Oberfläche (Editor + Live-Vorschau) |
+| `src/core/serialize.ts` | Modell → Textzeile (Gegenstück zum Parser) |
+| `src/core/edit.ts` | Textänderungen für das Formular: Zeile ersetzen, einfügen, verschieben, löschen |
+| `src/web/form.ts` | Formular-Ansicht |
+| `src/web/main.ts` | Web-Oberfläche: Text-Editor, Live-Vorschau, Verlauf, Listen |
 | `src/cli.ts` | Kommandozeile, z.B. für CI |
 
 Der Kern (`src/core`) hat keine Abhängigkeiten und läuft im Browser wie in Node.
@@ -163,4 +182,5 @@ PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speicher
 - Allpolige Darstellung (L1/L2/L3/N/PE einzeln)
 - Häufung und Umgebungstemperatur in der Querschnittsprüfung, Abschaltbedingung/Schleifenimpedanz
 - Automatische Phasenverteilung als Vorschlag
+- Gerät durch Anklicken in der Zeichnung auswählen
 - Editor mit Syntaxhervorhebung und Autovervollständigung

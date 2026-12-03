@@ -1,0 +1,64 @@
+// Modell → Textzeile. Gegenstück zum Parser; parse(serialize(x)) ergibt wieder x.
+// Wird von der Formular-Ansicht benutzt, um genau eine Zeile neu zu schreiben.
+
+import { formatNumber } from './model';
+import type { Cable, Circuit, Feed, MainSwitch, Rcd, Spd } from './model';
+
+const n = formatNumber;
+
+/** Bezeichnungen stehen in "…"; ein " im Text würde die Zeile zerbrechen. */
+function quote(s: string): string {
+  return `"${s.replace(/"/g, "'")}"`;
+}
+
+export function cableText(c: Cable): string {
+  return `${c.type ? c.type + ' ' : ''}${c.cores}x${n(c.crossSection)}`;
+}
+
+function powerText(w: number): string {
+  return w >= 1000 ? `${n(w / 1000)}kW` : `${n(w)}W`;
+}
+
+/** Stromkreis als Zeile. `rcd` ist der vorgeschaltete RCD (für die Phase eines 2-poligen RCD). */
+export function circuitLine(c: Circuit, rcd?: Rcd): string {
+  const p: string[] = [c.kind, `${c.characteristic}${n(c.ratedCurrent)}`];
+  if (c.kind === 'rcbo') p.push(`${n(c.residualCurrent ?? 30)}mA`, `typ ${c.rcdType ?? 'A'}`);
+  if (c.threePhase) p.push('3p');
+  else if (c.phases[0] && !(rcd?.poles === 2 && rcd.phase === c.phases[0])) p.push(c.phases[0]);
+  if (c.name) p.push(quote(c.name));
+  if (c.cable) p.push(cableText(c.cable));
+  if (c.length !== undefined) p.push(`${n(c.length)}m`);
+  if (c.power !== undefined) p.push(powerText(c.power));
+  if (c.verlegeart) p.push(`verlegeart ${c.verlegeart}`);
+  for (const f of ['ohne-rcd', 'wallbox', 'dc-erkennung']) if (c.flags.has(f)) p.push(f);
+  if (c.bmkExplicit && c.bmk) p.push(c.bmk);
+  return p.join(' ');
+}
+
+export function rcdLine(r: Rcd): string {
+  const p = ['rcd', `${n(r.ratedCurrent)}A`, `${n(r.residualCurrent)}mA`, `typ ${r.rcdType}`, `${r.poles}p`];
+  if (r.poles === 2 && r.phase) p.push(r.phase);
+  if (r.bmkExplicit && r.bmk) p.push(r.bmk);
+  return p.join(' ') + ':';
+}
+
+export function spdLine(s: Spd): string {
+  return ['üss', `typ ${s.spdType}`, ...(s.bmkExplicit && s.bmk ? [s.bmk] : [])].join(' ');
+}
+
+export function mainSwitchLine(m: MainSwitch): string {
+  return ['hauptschalter', `${n(m.ratedCurrent)}A`, `${m.poles}p`, ...(m.bmkExplicit && m.bmk ? [m.bmk] : [])].join(' ');
+}
+
+export function feedLine(f: Omit<Feed, 'line'>): string {
+  const p = ['zuleitung'];
+  if (f.cable) p.push(cableText(f.cable));
+  if (f.source) p.push('von', quote(f.source));
+  if (f.fuse !== undefined) p.push(`${n(f.fuse)}A`);
+  return p.join(' ');
+}
+
+export function headerLine(key: string, value: string): string {
+  if (key === 'datum' || key === 'verlegeart') return `${key} ${value}`;
+  return `${key} ${quote(value)}`;
+}

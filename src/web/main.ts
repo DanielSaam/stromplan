@@ -1,9 +1,11 @@
 /// <reference types="vite/client" />
 import example from '../../beispiele/einfamilienhaus.strom?raw';
 import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, phaseLoads, spaceRequirement } from '../core/index';
-import type { CompileResult, Diagnostic } from '../core/index';
+import type { CompileResult, Diagnostic, EditResult } from '../core/index';
+import { FormView } from './form';
 
 const STORAGE_KEY = 'stromplan.source';
+const VIEW_KEY = 'stromplan.view';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const source = $<HTMLTextAreaElement>('source');
@@ -12,16 +14,16 @@ const planEl = $<HTMLDivElement>('plan');
 let last: CompileResult | undefined;
 
 // localStorage kann in eingebetteten Umgebungen gesperrt sein
-function load(): string | null {
+function load(key = STORAGE_KEY): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function save(text: string) {
+function save(text: string, key = STORAGE_KEY) {
   try {
-    localStorage.setItem(STORAGE_KEY, text);
+    localStorage.setItem(key, text);
   } catch {
     /* ohne Speicher weiterarbeiten */
   }
@@ -75,6 +77,7 @@ function update() {
 
   planEl.innerHTML = svg;
   updateGutter(diagnostics);
+  if (view === 'form') formView.render();
 
   // Prüfung
   const count = (s: Diagnostic['severity']) => diagnostics.filter((d) => d.severity === s).length;
@@ -132,10 +135,63 @@ function update() {
     : '';
 }
 
+// --- Verlauf (Rückgängig / Wiederholen) ---------------------------------------------
+// Schnappschüsse des Textes. Tippen im Textfeld wird zu Schritten zusammengefasst.
+const undoStack: string[] = [];
+const redoStack: string[] = [];
+let committed = '';
+let lastTyping = 0;
+
+function pushHistory(previous: string) {
+  if (undoStack[undoStack.length - 1] === previous) return;
+  undoStack.push(previous);
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+  updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+  $<HTMLButtonElement>('btn-undo').disabled = !undoStack.length;
+  $<HTMLButtonElement>('btn-redo').disabled = !redoStack.length;
+}
+
+/** Neuen Text übernehmen, als ein Rückgängig-Schritt. */
+function applySource(text: string) {
+  if (text === source.value) return;
+  pushHistory(source.value);
+  source.value = text;
+  committed = text;
+  update();
+}
+
+function undo() {
+  const prev = undoStack.pop();
+  if (prev === undefined) return;
+  redoStack.push(source.value);
+  source.value = committed = prev;
+  update();
+  updateHistoryButtons();
+}
+
+function redo() {
+  const next = redoStack.pop();
+  if (next === undefined) return;
+  undoStack.push(source.value);
+  source.value = committed = next;
+  update();
+  updateHistoryButtons();
+}
+
 let timer: number | undefined;
 source.addEventListener('input', () => {
+  const now = Date.now();
+  if (now - lastTyping > 1500) pushHistory(committed);
+  lastTyping = now;
   clearTimeout(timer);
-  timer = window.setTimeout(update, 120);
+  timer = window.setTimeout(() => {
+    committed = source.value;
+    update();
+  }, 120);
 });
 source.addEventListener('scroll', () => (gutter.scrollTop = source.scrollTop));
 
@@ -149,9 +205,80 @@ source.addEventListener('keydown', (ev) => {
   }
 });
 
-document.addEventListener('click', (ev) => {
+// Klick auf Prüfmeldung oder Stromkreisliste: Element öffnen
+$('reports').addEventListener('click', (ev) => {
   const li = (ev.target as HTMLElement).closest<HTMLElement>('[data-line]');
-  if (li) jumpToLine(Number(li.dataset.line));
+  if (li) focusLine(Number(li.dataset.line));
+});
+
+function focusLine(line: number) {
+  if (view === 'form' && formView.has(line)) formView.open(line);
+  else {
+    setView('text');
+    jumpToLine(line);
+  }
+}
+
+// --- Ansichten -------------------------------------------------------------------------
+type View = 'form' | 'text';
+let view: View = load(VIEW_KEY) === 'text' ? 'text' : 'form';
+
+const formView = new FormView($('form-view'), {
+  result: () => last!,
+  source: () => source.value,
+  apply: (edit: EditResult) => applySource(edit.source),
+  showInText: (line) => {
+    setView('text');
+    jumpToLine(line);
+  },
+  toast: (msg, withUndo) => toast(msg, withUndo),
+});
+
+function setView(v: View) {
+  if (v === view && document.body.dataset.view === v) return;
+  view = v;
+  save(v, VIEW_KEY);
+  document.body.dataset.view = v;
+  document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+  if (v === 'form') {
+    clearTimeout(timer);
+    committed = source.value;
+    update();
+  }
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view as View)));
+$('btn-undo').addEventListener('click', undo);
+$('btn-redo').addEventListener('click', redo);
+
+// Strg+Z / Strg+Y in der Formular-Ansicht (in Textfeldern bleibt das Verhalten des Browsers)
+document.addEventListener('keydown', (ev) => {
+  if (view !== 'form' || !(ev.ctrlKey || ev.metaKey)) return;
+  const t = ev.target as HTMLElement;
+  if (t instanceof HTMLInputElement && t.type !== 'checkbox' && t.type !== 'radio') return;
+  if (t instanceof HTMLTextAreaElement) return;
+  const key = ev.key.toLowerCase();
+  if (key === 'z' && !ev.shiftKey) {
+    ev.preventDefault();
+    undo();
+  } else if (key === 'y' || (key === 'z' && ev.shiftKey)) {
+    ev.preventDefault();
+    redo();
+  }
+});
+
+let toastTimer: number | undefined;
+function toast(message: string, withUndo: boolean) {
+  const el = $('toast');
+  el.querySelector('span')!.textContent = message;
+  el.querySelector('button')!.hidden = !withUndo;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (el.hidden = true), 6000);
+}
+$('toast').querySelector('button')!.addEventListener('click', () => {
+  undo();
+  $('toast').hidden = true;
 });
 
 function download(name: string, content: string, type: string) {
@@ -166,14 +293,10 @@ function fileBase() {
   return (last?.plan.title ?? 'stromplan').replace(/[^\p{L}\p{N}_-]+/gu, '_');
 }
 
-/** Ersetzt den Text so, dass Strg+Z ihn wiederherstellt (keine Rückfrage nötig). */
-function setSource(text: string, undoable = true) {
-  source.focus();
-  source.select();
-  if (!undoable || !document.execCommand('insertText', false, text)) source.value = text;
-  source.setSelectionRange(0, 0);
+function setSource(text: string) {
+  applySource(text);
   source.scrollTop = 0;
-  update();
+  toast('Plan ersetzt', true);
 }
 
 $('btn-example').addEventListener('click', () => setSource(example));
@@ -220,4 +343,8 @@ if (embedded) {
 
 planEl.addEventListener('click', () => planEl.classList.toggle('zoom'));
 
-setSource(load() ?? example, false);
+source.value = committed = load() ?? example;
+updateHistoryButtons();
+document.body.dataset.view = '';
+setView(view);
+update();

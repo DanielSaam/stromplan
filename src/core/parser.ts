@@ -34,6 +34,20 @@ const RE_BMK = /^-[A-Z]+\d+(?:\.\d+)?$/;
 const RE_TYP = /^typ\s*([a-z0-9+]+)$/i;
 const RE_CABLE_TYPE = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$|^N[A-Z]+$/;
 
+/** Trennt einen Kommentar (# …) ab; ein # innerhalb von Anführungszeichen zählt nicht. */
+export function splitComment(raw: string): { code: string; comment: string } {
+  let quote: string | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (ch === quote || (quote === '“' && ch === '”') || (quote === '“' && ch === '"')) quote = null;
+    } else if (ch === '"') quote = '"';
+    else if (ch === '„') quote = '“';
+    else if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) return { code: raw.slice(0, i), comment: raw.slice(i) };
+  }
+  return { code: raw, comment: '' };
+}
+
 function num(s: string): number {
   return parseFloat(s.replace(',', '.'));
 }
@@ -192,6 +206,7 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
   const c: Circuit = {
     kind,
     bmk: a.bmk ?? '',
+    bmkExplicit: a.bmk !== undefined,
     characteristic,
     ratedCurrent: current!,
     phases,
@@ -216,14 +231,14 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
 
 export function parse(source: string): ParseResult {
   const diags: Diagnostic[] = [];
-  const plan: Plan = { verlegeart: 'C', groups: [] };
+  const plan: Plan = { verlegeart: 'C', groups: [], headerLines: {} };
   const lines = source.split(/\r?\n/);
   let currentRcd: Rcd | undefined;
   let rcdIndent = -1;
 
   lines.forEach((raw, idx) => {
     const line = idx + 1;
-    const withoutComment = raw.replace(/(^|\s)#.*$/, '');
+    const withoutComment = splitComment(raw).code;
     if (!withoutComment.trim()) return;
     const indent = withoutComment.match(/^\s*/)![0].replace(/\t/g, '    ').length;
     let text = withoutComment.trim();
@@ -243,20 +258,25 @@ export function parse(source: string): ParseResult {
       case 'verteiler':
         warnUnused(a, line, diags, ['strings'], keyword);
         plan.title = a.strings[0];
+        plan.headerLines.verteiler = line;
         break;
       case 'projekt':
         warnUnused(a, line, diags, ['strings'], keyword);
         plan.project = a.strings[0];
+        plan.headerLines.projekt = line;
         break;
       case 'bearbeiter':
         warnUnused(a, line, diags, ['strings'], keyword);
         plan.author = a.strings[0];
+        plan.headerLines.bearbeiter = line;
         break;
       case 'datum':
         plan.date = tokens.map((t) => t.text).join(' ');
+        plan.headerLines.datum = line;
         break;
       case 'verlegeart': {
         const v = tokens[0]?.text.toUpperCase() as Verlegeart;
+        plan.headerLines.verlegeart = line;
         if (VERLEGEARTEN.includes(v)) plan.verlegeart = v;
         else diags.push({ severity: 'fehler', line, message: `Unbekannte Verlegeart (möglich: ${VERLEGEARTEN.join(', ')})` });
         break;
@@ -270,7 +290,7 @@ export function parse(source: string): ParseResult {
         warnUnused(a, line, diags, ['currents', 'poles', 'bmk'], keyword);
         if (plan.mainSwitch) diags.push({ severity: 'fehler', line, message: 'Hauptschalter ist bereits angegeben' });
         if (!a.currents.length) diags.push({ severity: 'fehler', line, message: 'Nennstrom des Hauptschalters fehlt (z.B. 63A)' });
-        plan.mainSwitch = { bmk: a.bmk ?? '', ratedCurrent: a.currents[0] ?? 0, poles: a.poles ?? 3, line };
+        plan.mainSwitch = { bmk: a.bmk ?? '', bmkExplicit: a.bmk !== undefined, ratedCurrent: a.currents[0] ?? 0, poles: a.poles ?? 3, line };
         break;
       case 'üss':
       case 'uess':
@@ -280,7 +300,7 @@ export function parse(source: string): ParseResult {
         const spdType = a.typ?.replace(/^typ/, '') ?? '2';
         if (!t) diags.push({ severity: 'hinweis', line, message: 'ÜSS-Typ nicht angegeben, angenommen wird Typ 2' });
         else if (!['1', '2', '3', '1+2'].includes(spdType)) diags.push({ severity: 'fehler', line, message: 'ÜSS-Typ muss 1, 2, 1+2 oder 3 sein' });
-        const spd: Spd = { kind: 'spd', bmk: a.bmk ?? '', spdType, line };
+        const spd: Spd = { kind: 'spd', bmk: a.bmk ?? '', bmkExplicit: a.bmk !== undefined, spdType, line };
         if (indented) diags.push({ severity: 'fehler', line, message: 'ÜSS gehört nicht hinter einen RCD' });
         plan.groups.push(spd);
         break;
@@ -306,6 +326,7 @@ export function parse(source: string): ParseResult {
           kind: 'rcd',
           phase: poles === 2 ? a.phases[0] : undefined,
           bmk: a.bmk ?? '',
+          bmkExplicit: a.bmk !== undefined,
           ratedCurrent: a.currents[0] ?? 0,
           residualCurrent: a.residual ?? 30,
           rcdType: rcdType(a, line, diags),

@@ -30,6 +30,8 @@ export interface Feed {
 
 export interface MainSwitch {
   bmk: string;
+  /** true, wenn das BMK im Text steht (sonst automatisch vergeben) */
+  bmkExplicit?: boolean;
   ratedCurrent: number;
   poles: number;
   line: number;
@@ -38,6 +40,7 @@ export interface MainSwitch {
 export interface Spd {
   kind: 'spd';
   bmk: string;
+  bmkExplicit?: boolean;
   /** "1", "2", "1+2", "3" */
   spdType: string;
   line: number;
@@ -47,6 +50,7 @@ export interface Spd {
 export interface Circuit {
   kind: 'ls' | 'rcbo';
   bmk: string;
+  bmkExplicit?: boolean;
   /** Auslösecharakteristik B, C, D, K, Z */
   characteristic: string;
   ratedCurrent: number;
@@ -71,6 +75,7 @@ export interface Circuit {
 export interface Rcd {
   kind: 'rcd';
   bmk: string;
+  bmkExplicit?: boolean;
   ratedCurrent: number;
   residualCurrent: number;
   rcdType: RcdType;
@@ -92,7 +97,11 @@ export interface Plan {
   feed?: Feed;
   mainSwitch?: MainSwitch;
   groups: Group[];
+  /** Zeilen der Kopfangaben, damit Formulare sie ändern können */
+  headerLines: Partial<Record<HeaderKey, number>>;
 }
+
+export type HeaderKey = 'projekt' | 'verteiler' | 'bearbeiter' | 'datum' | 'verlegeart';
 
 export type Severity = 'fehler' | 'warnung' | 'hinweis';
 

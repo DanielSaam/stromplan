@@ -22,6 +22,16 @@
 
     <main>
       <section class="editor-pane">
+        <div class="pane-bar">
+          <div class="tabs" role="group" aria-label="Ansicht">
+            <button type="button" data-view="form" aria-pressed="true">Formular</button>
+            <button type="button" data-view="text" aria-pressed="false">Text</button>
+          </div>
+          <div class="spacer"></div>
+          <button id="btn-undo" type="button" class="icon" title="Rückgängig (Strg+Z)" aria-label="Rückgängig">↶</button>
+          <button id="btn-redo" type="button" class="icon" title="Wiederholen (Strg+Y)" aria-label="Wiederholen">↷</button>
+        </div>
+        <div id="form-view" class="form-view"></div>
         <div class="editor">
           <pre id="gutter" class="gutter" aria-hidden="true"></pre>
           <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Planbeschreibung"></textarea>
@@ -66,7 +76,7 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
 
       <section class="output-pane">
         <div id="plan" class="plan"></div>
-        <div class="reports">
+        <div id="reports" class="reports">
           <section>
             <h2>Prüfung <span id="summary" class="summary"></span></h2>
             <ul id="diagnostics" class="diagnostics"></ul>
@@ -91,6 +101,7 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
         </div>
       </section>
     </main>
+    <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>
   </body>
 </html>

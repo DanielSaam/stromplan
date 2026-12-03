@@ -208,7 +208,8 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     }
   }
 
-  const contentRight = Math.max(FIRST_X + COL * Math.max(col, 1) - COL / 2, 560);
+  // Platz für die Beschriftung rechts neben dem letzten RCD/ÜSS-Symbol
+  const contentRight = Math.max(FIRST_X + COL * Math.max(col, 1) - COL / 2, ...drops.map((x) => x + 90), 560);
   const width = contentRight + 20;
   const tableBottom = Y_TAB + ROWS.length * ROW_H + NAME_H;
   const titleTop = tableBottom + 20;
