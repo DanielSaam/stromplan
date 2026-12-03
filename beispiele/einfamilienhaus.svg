@@ -344,27 +344,38 @@
 <text stroke="none" x="1092" y="609" text-anchor="middle" font-size="9">11 kW</text>
 <text stroke="none" x="1096" y="757" font-size="10" transform="rotate(-90 1096 757)">Wallbox Garage</text>
 </g>
-<g stroke-width="0.6">
-<rect x="931" y="797" width="360" height="80" fill="none"/>
-<line x1="931" y1="817" x2="1291" y2="817"/>
-<line x1="931" y1="837" x2="1291" y2="837"/>
-<line x1="931" y1="857" x2="1291" y2="857"/>
-<line x1="1011" y1="797" x2="1011" y2="877"/>
-<rect x="821" y="797" width="110" height="80" fill="none"/>
-<line x1="821" y1="837" x2="931" y2="837"/>
+<g class="schriftfeld" stroke-width="0.6">
+<rect x="611" y="797" width="680" height="80" fill="white"/>
+<rect x="721" y="797" width="360" height="80" fill="none"/>
+<rect x="1081" y="797" width="210" height="80" fill="none"/>
+<line x1="721" y1="817" x2="1081" y2="817"/>
+<line x1="721" y1="837" x2="1081" y2="837"/>
+<line x1="721" y1="857" x2="1081" y2="857"/>
+<line x1="801" y1="797" x2="801" y2="877"/>
+<line x1="1081" y1="837" x2="1291" y2="837"/>
+<line x1="1081" y1="857" x2="1291" y2="857"/>
+<line x1="1151" y1="797" x2="1151" y2="877"/>
+<rect x="611" y="797" width="110" height="80" fill="none"/>
+<line x1="611" y1="837" x2="721" y2="837"/>
+<text stroke="none" x="727" y="811" font-size="10" font-weight="bold">Projekt</text>
+<text stroke="none" x="807" y="811" font-size="10">Einfamilienhaus Muster</text>
+<text stroke="none" x="727" y="831" font-size="10" font-weight="bold">Anlage</text>
+<text stroke="none" x="807" y="831" font-size="10">Musterweg 1, 12345 Musterstadt</text>
+<text stroke="none" x="727" y="851" font-size="10" font-weight="bold">Auftraggeber</text>
+<text stroke="none" x="807" y="851" font-size="10">Familie Muster</text>
+<text stroke="none" x="727" y="871" font-size="10" font-weight="bold">Verteiler</text>
+<text stroke="none" x="807" y="871" font-size="12" font-weight="bold">UV Erdgeschoss</text>
+<text stroke="none" x="1087" y="811" font-size="10" font-weight="bold">Firma</text>
+<text stroke="none" x="1157" y="821" font-size="10">Elektro Muster GmbH</text>
+<text stroke="none" x="1087" y="851" font-size="10" font-weight="bold">Bearbeiter</text>
+<text stroke="none" x="1157" y="851" font-size="10">D. M.</text>
+<text stroke="none" x="1087" y="871" font-size="10" font-weight="bold">Datum</text>
+<text stroke="none" x="1157" y="871" font-size="10">03.12.2026</text>
+<text stroke="none" x="617" y="811" font-size="8">Blattart</text>
+<text stroke="none" x="617" y="828" font-size="10" font-weight="bold">Schaltplan</text>
+<text stroke="none" x="617" y="851" font-size="8">Blatt</text>
+<text stroke="none" x="617" y="869" font-size="12" font-weight="bold">1 von 4</text>
 </g>
-<text stroke="none" x="937" y="811" font-size="10" font-weight="bold">Projekt</text>
-<text stroke="none" x="1017" y="811" font-size="10">Einfamilienhaus Muster</text>
-<text stroke="none" x="937" y="831" font-size="10" font-weight="bold">Verteiler</text>
-<text stroke="none" x="1017" y="831" font-size="12" font-weight="bold">UV Erdgeschoss</text>
-<text stroke="none" x="937" y="851" font-size="10" font-weight="bold">Bearbeiter</text>
-<text stroke="none" x="1017" y="851" font-size="10">D. M.</text>
-<text stroke="none" x="937" y="871" font-size="10" font-weight="bold">Datum</text>
-<text stroke="none" x="1017" y="871" font-size="10">03.12.2026</text>
-<text stroke="none" x="827" y="811" font-size="8">Blattart</text>
-<text stroke="none" x="827" y="828" font-size="10" font-weight="bold">Schaltplan</text>
-<text stroke="none" x="827" y="851" font-size="8">Blatt</text>
-<text stroke="none" x="827" y="869" font-size="12" font-weight="bold">1 von 4</text>
 <text stroke="none" x="28" y="877" font-size="8">Einpoliger Übersichtsschaltplan · erstellt mit stromplan</text>
 </g>
 </svg>

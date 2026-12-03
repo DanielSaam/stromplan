@@ -3,9 +3,12 @@ import example from '../../beispiele/einfamilienhaus.strom?raw';
 import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, phaseLoads, spaceRequirement } from '../core/index';
 import type { CompileResult, Diagnostic, EditResult } from '../core/index';
 import { FormView } from './form';
+import { remembered } from './person';
 
 const STORAGE_KEY = 'stromplan.source';
 const VIEW_KEY = 'stromplan.view';
+/** Text beim letzten Speichern/Öffnen, um ungespeicherte Änderungen zu erkennen */
+const SAVED_KEY = 'stromplan.saved';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const source = $<HTMLTextAreaElement>('source');
@@ -298,14 +301,67 @@ function fileBase() {
 function setSource(text: string) {
   applySource(text);
   source.scrollTop = 0;
+  formView.projectDataOpen = undefined;
+  if (view === 'form') formView.render();
+  markSaved();
   toast('Plan ersetzt', true);
 }
 
-$('btn-example').addEventListener('click', () => setSource(example));
-$('btn-new').addEventListener('click', () => {
-  setSource('verteiler "Neuer Verteiler"\nzuleitung NYM-J 5x10 35A\nhauptschalter 63A 3p\nüss typ 2\n\nrcd 40A 30mA typ A:\n  ls B16 L1 "Stromkreis 1" NYM-J 3x2,5\n');
+// --- Ungespeicherte Änderungen ---------------------------------------------------------
+function markSaved() {
+  save(source.value, SAVED_KEY);
+}
+const unsaved = () => source.value.trim() !== '' && source.value !== load(SAVED_KEY) && source.value !== example;
+
+/** Fragt nach, falls der Plan ungespeichert ist. true = weitermachen. */
+async function confirmReplace(): Promise<boolean> {
+  if (!unsaved()) return true;
+  const dlg = $<HTMLDialogElement>('dlg-replace');
+  dlg.returnValue = 'cancel';
+  dlg.showModal();
+  await new Promise((r) => dlg.addEventListener('close', r, { once: true }));
+  if (dlg.returnValue === 'save') {
+    saveFile();
+    return true;
+  }
+  return dlg.returnValue === 'discard';
+}
+
+function saveFile() {
+  download(`${fileBase()}.strom`, source.value, 'text/plain;charset=utf-8');
+  markSaved();
+}
+
+/** Vorlage für „Neu“: Bearbeiter, Firma und Datum vorbelegt, Projekt und Anlage im Formular auszufüllen. */
+function newPlan() {
+  const quote = (s: string) => `"${s.replace(/"/g, "'")}"`;
+  const author = remembered('bearbeiter');
+  const company = remembered('firma');
+  return [
+    ...(author ? [`bearbeiter ${quote(author)}`] : []),
+    ...(company ? [`firma ${quote(company)}`] : []),
+    `datum ${today()}`,
+    '',
+    'zuleitung NYM-J 5x10 35A',
+    'hauptschalter 63A 3p',
+    'üss typ 2',
+    '',
+    'rcd 40A 30mA typ A:',
+    '  ls B16 L1 "Stromkreis 1" NYM-J 3x2,5',
+    '',
+  ].join('\n');
+}
+
+$('btn-example').addEventListener('click', async () => {
+  if (await confirmReplace()) setSource(example);
 });
-$('btn-save').addEventListener('click', () => download(`${fileBase()}.strom`, source.value, 'text/plain;charset=utf-8'));
+$('btn-new').addEventListener('click', async () => {
+  if (!(await confirmReplace())) return;
+  setSource(newPlan());
+  setView('form');
+  formView.showProjectData();
+});
+$('btn-save').addEventListener('click', saveFile);
 // Bei mehreren Planblättern je Blatt eine Datei: plan.svg, plan-2.svg … (wie im CLI)
 $('btn-svg').addEventListener('click', () =>
   last?.planSheets.forEach((svg, i) => download(`${fileBase()}${i ? `-${i + 1}` : ''}.svg`, svg, 'image/svg+xml')),
@@ -329,7 +385,7 @@ function closePreview() {
   $('print-view').hidden = true;
   delete document.body.dataset.print;
   $('print-stage').innerHTML = '';
-  $('btn-preview').focus();
+  $('menu-export').querySelector('summary')!.focus();
 }
 
 $('btn-preview').addEventListener('click', openPreview);
@@ -337,6 +393,15 @@ $('pv-close').addEventListener('click', closePreview);
 $('pv-print').addEventListener('click', () => window.print());
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && previewOpen()) closePreview();
+});
+// Vor dem Dateidialog nachfragen, sonst wäre die Datei schon gewählt
+$('file-open').parentElement!.addEventListener('click', async (ev) => {
+  if (ev.target === $('file-open') || !unsaved()) return;
+  ev.preventDefault();
+  if (await confirmReplace()) {
+    markSaved(); // nicht erneut fragen
+    $('file-open').click();
+  }
 });
 $<HTMLInputElement>('file-open').addEventListener('change', async (ev) => {
   const input = ev.target as HTMLInputElement;
@@ -373,9 +438,29 @@ if (embedded) {
   }
 }
 
-planEl.addEventListener('click', () => planEl.classList.toggle('zoom'));
+// Klick aufs Schriftfeld öffnet die Projektdaten, sonst Vergrößern/Verkleinern
+planEl.addEventListener('click', (ev) => {
+  if ((ev.target as Element).closest('.schriftfeld')) {
+    setView('form');
+    formView.showProjectData();
+  } else planEl.classList.toggle('zoom');
+});
+
+// Menü „Exportieren“: nach Auswahl oder Klick daneben schließen
+const exportMenu = $<HTMLDetailsElement>('menu-export');
+exportMenu.querySelectorAll('.menu-list button').forEach((b) => b.addEventListener('click', () => setTimeout(() => (exportMenu.open = false), b.id === 'btn-copy' ? 1500 : 0)));
+document.addEventListener('click', (ev) => {
+  if (exportMenu.open && !exportMenu.contains(ev.target as Node)) exportMenu.open = false;
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && exportMenu.open) {
+    exportMenu.open = false;
+    exportMenu.querySelector('summary')!.focus();
+  }
+});
 
 source.value = committed = load() ?? example;
+if (load(SAVED_KEY) === null && source.value === example) markSaved();
 updateHistoryButtons();
 document.body.dataset.view = '';
 setView(view);

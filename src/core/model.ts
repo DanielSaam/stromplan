@@ -99,6 +99,12 @@ export interface Plan {
   title?: string;
   project?: string;
   author?: string;
+  /** Firma des Bearbeiters (`firma "…"`) */
+  company?: string;
+  /** Anlagenadresse bzw. Standort (`anlage "…"`) */
+  site?: string;
+  /** Auftraggeber bzw. Kunde (`auftraggeber "…"`) */
+  client?: string;
   date?: string;
   verlegeart: Verlegeart;
   feed?: Feed;
@@ -110,7 +116,7 @@ export interface Plan {
   headerLines: Partial<Record<HeaderKey, number>>;
 }
 
-export type HeaderKey = 'projekt' | 'verteiler' | 'bearbeiter' | 'datum' | 'verlegeart';
+export type HeaderKey = 'projekt' | 'anlage' | 'auftraggeber' | 'verteiler' | 'bearbeiter' | 'firma' | 'datum' | 'verlegeart';
 
 export type Severity = 'fehler' | 'warnung' | 'hinweis';
 

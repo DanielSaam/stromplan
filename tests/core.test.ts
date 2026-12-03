@@ -222,6 +222,29 @@ describe('Druckblätter', () => {
   });
 });
 
+describe('Schriftfeld', () => {
+  it('liest Anlage, Auftraggeber und Firma und druckt sie auf jedes Blatt', () => {
+    const src = 'projekt "EFH"\nanlage "Musterweg 1, 12345 Musterstadt"\nauftraggeber "Familie Muster"\nbearbeiter "D. M."\nfirma "Elektro Muster GmbH"\n' + HEAD;
+    const { plan, diagnostics, sheets } = compile(src);
+    expect(messages(diagnostics, 'fehler')).toEqual([]);
+    expect(plan).toMatchObject({ site: 'Musterweg 1, 12345 Musterstadt', client: 'Familie Muster', company: 'Elektro Muster GmbH' });
+    expect(plan.headerLines).toMatchObject({ anlage: 2, auftraggeber: 3, firma: 5 });
+    for (const svg of sheets) {
+      expect(svg).toContain('class="schriftfeld"');
+      for (const t of ['Anlage', 'Musterweg 1, 12345 Musterstadt', 'Familie Muster', 'Elektro Muster GmbH']) expect(svg).toContain(`>${t}</text>`);
+    }
+  });
+
+  it('verkleinert oder kürzt zu lange Angaben, statt über den Rand zu schreiben', () => {
+    const long = 'Sehr lange Anlagenadresse mit Gebäudeteil, Stockwerk und Raumnummer, Hauptstraße 123a, 12345 Irgendwo';
+    const { svg } = compile(`anlage "${long}"\n` + HEAD);
+    const m = svg.match(/<text stroke="none" x="([\d.]+)" y="[\d.]+" font-size="([\d.]+)">([^<]*)<\/text>/g)!.find((t) => t.includes('Sehr lange'))!;
+    const [, , size, text] = m.match(/x="([\d.]+)" y="[\d.]+" font-size="([\d.]+)">([^<]*)</)!;
+    expect(Number(size)).toBeGreaterThanOrEqual(6);
+    expect(textWidth(text, Number(size))).toBeLessThanOrEqual(360 - 80 - 12);
+  });
+});
+
 describe('Plan', () => {
   /** rechte Kante der ÜSS-Beschriftung und linke Kante der gestrichelten Wirklinie des ersten RCD */
   function edges(text: string) {

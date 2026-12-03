@@ -16,6 +16,16 @@ Mit ↑ ↓ ändert man die Reihenfolge, mit „Hängt an“ setzt man einen LS 
 RCD, ✕ löscht. Neue Stromkreise bekommen automatisch die am wenigsten belastete Phase.
 Prüfmeldungen stehen direkt am Gerät.
 
+Ganz oben stehen die **Projektdaten** für das Schriftfeld: Projekt, Anlage (Adresse),
+Auftraggeber, Verteiler, Bearbeiter, Firma, Datum und die Standard-Verlegeart. Solange Projekt,
+Anlage, Verteiler oder Bearbeiter fehlen, ist der Bereich aufgeklappt und die leeren Felder sind
+markiert. Ein Klick aufs Schriftfeld im Plan springt ebenfalls dorthin. Bearbeiter und Firma
+merkt sich der Browser (nur lokal) und trägt sie bei „Neu“ zusammen mit dem heutigen Datum ein.
+
+„Neu“, „Beispiel laden“ und „Öffnen…“ fragen nach, wenn der aktuelle Plan seit dem letzten
+Speichern geändert wurde. „Text kopieren“, SVG-Export und die Druckansicht nur des Plans
+stehen im Menü „Exportieren“.
+
 **Text**: Dieselbe Beschreibung als Text (Syntax siehe unten), praktisch zum schnellen
 Tippen, Kopieren und Versionieren.
 
@@ -86,6 +96,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | Schlüsselwort | Beispiel |
 |---|---|
 | `projekt`, `verteiler`, `bearbeiter` | `verteiler "UV Erdgeschoss"` |
+| `anlage`, `auftraggeber`, `firma` | `anlage "Musterweg 1, 12345 Musterstadt"` (erscheinen im Schriftfeld) |
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |

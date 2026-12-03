@@ -2,8 +2,11 @@
 # Zeilen mit # sind Kommentare. Eingerückte Zeilen gehören zum RCD darüber.
 
 projekt "Einfamilienhaus Muster"
+anlage "Musterweg 1, 12345 Musterstadt"
+auftraggeber "Familie Muster"
 verteiler "UV Erdgeschoss"
 bearbeiter "D. M."
+firma "Elektro Muster GmbH"
 datum 03.12.2026
 verlegeart C
 

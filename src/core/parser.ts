@@ -271,6 +271,21 @@ export function parse(source: string): ParseResult {
         plan.author = a.strings[0];
         plan.headerLines.bearbeiter = line;
         break;
+      case 'anlage':
+        warnUnused(a, line, diags, ['strings'], keyword);
+        plan.site = a.strings[0];
+        plan.headerLines.anlage = line;
+        break;
+      case 'auftraggeber':
+        warnUnused(a, line, diags, ['strings'], keyword);
+        plan.client = a.strings[0];
+        plan.headerLines.auftraggeber = line;
+        break;
+      case 'firma':
+        warnUnused(a, line, diags, ['strings'], keyword);
+        plan.company = a.strings[0];
+        plan.headerLines.firma = line;
+        break;
       case 'datum':
         plan.date = tokens.map((t) => t.text).join(' ');
         plan.headerLines.datum = line;
@@ -380,7 +395,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, bearbeiter, datum, verlegeart, kreise, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
         });
     }
   });

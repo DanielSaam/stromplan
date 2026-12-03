@@ -151,6 +151,9 @@ describe('Textänderungen (edit)', () => {
     src = setHeader(src, parse(src).plan, 'verteiler', 'UV EG').source;
     src = setHeader(src, parse(src).plan, 'datum', '').source;
     expect(src).toBe('# Kommentar\nverteiler "UV EG"\nzuleitung NYM-J 5x10');
+    src = setHeader(src, parse(src).plan, 'anlage', 'Musterweg 1, 12345 Musterstadt').source;
+    src = setHeader(src, parse(src).plan, 'firma', 'Elektro Muster GmbH').source;
+    expect(src).toBe('# Kommentar\nverteiler "UV EG"\nanlage "Musterweg 1, 12345 Musterstadt"\nfirma "Elektro Muster GmbH"\nzuleitung NYM-J 5x10');
   });
 
   it('schlägt die am wenigsten belastete Phase vor', () => {

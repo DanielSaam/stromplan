@@ -14,10 +14,15 @@
       <button id="btn-example" type="button">Beispiel laden</button>
       <button id="btn-new" type="button">Neu</button>
       <label class="button">Öffnen…<input id="file-open" type="file" accept=".strom,.txt" hidden /></label>
-      <button id="btn-copy" type="button">Text kopieren</button>
-      <button id="btn-save" type="button">Speichern (.strom)</button>
-      <button id="btn-svg" type="button">SVG</button>
-      <button id="btn-preview" type="button">Druckansicht</button>
+      <button id="btn-save" type="button" title="Plan als .strom-Datei speichern">Speichern</button>
+      <details class="menu" id="menu-export">
+        <summary class="button">Exportieren ▾</summary>
+        <div class="menu-list" role="menu">
+          <button id="btn-copy" type="button" role="menuitem">Text kopieren</button>
+          <button id="btn-svg" type="button" role="menuitem">Planblätter als SVG</button>
+          <button id="btn-preview" type="button" role="menuitem">Druckansicht (nur Plan)</button>
+        </div>
+      </details>
       <button id="btn-print" type="button" class="primary" title="Alle Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen. Für maßhaltige Streifen im Druckdialog Skalierung 100 % (tatsächliche Größe) wählen.">Drucken / PDF</button>
     </header>
 
@@ -42,8 +47,11 @@
           <pre>
 <b>Kopfdaten</b>
 projekt "Einfamilienhaus Muster"
+anlage "Musterweg 1, 12345 Musterstadt"
+auftraggeber "Familie Muster"
 verteiler "UV Erdgeschoss"
 bearbeiter "D. M."
+firma "Elektro Muster GmbH"
 datum 03.12.2026
 verlegeart C          <i># A1, A2, B1, B2, C, E (Standard: C)</i>
 
@@ -114,6 +122,17 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
     </div>
     <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen), je Blatt eine Seite -->
     <div id="print-pages" class="print-pages" aria-hidden="true"></div>
+    <dialog id="dlg-replace" class="dialog" aria-labelledby="dlg-replace-title">
+      <form method="dialog">
+        <h2 id="dlg-replace-title">Ungespeicherte Änderungen</h2>
+        <p>Der aktuelle Plan wurde seit dem letzten Speichern geändert. Was soll mit den Änderungen passieren?</p>
+        <div class="dialog-buttons">
+          <button value="save" class="primary">Erst speichern</button>
+          <button value="discard">Verwerfen</button>
+          <button value="cancel">Abbrechen</button>
+        </div>
+      </form>
+    </dialog>
     <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>
   </body>

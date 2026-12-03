@@ -19,6 +19,7 @@ import {
   spdLine,
   suggestPhase,
 } from '../core/index';
+import { forget, remember, remembered } from './person';
 import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group, HeaderKey, MainSwitch, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from '../core/index';
 
 export interface FormContext {
@@ -42,6 +43,8 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const n = formatNumber;
 const RANK = { fehler: 0, warnung: 1, hinweis: 2 } as const;
 const LABEL = { fehler: 'Fehler', warnung: 'Warnung', hinweis: 'Hinweis' } as const;
+/** Projektdaten, die im Schriftfeld nicht fehlen sollten (Feld wird markiert) */
+const IMPORTANT: Partial<Record<HeaderKey, string>> = { projekt: 'Projekt', anlage: 'Anlage', verteiler: 'Verteiler', bearbeiter: 'Bearbeiter' };
 
 const LS_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
 const RCD_CURRENTS = [16, 25, 40, 63, 80, 100, 125];
@@ -158,6 +161,8 @@ function circuitSummary(c: Circuit): { title: string; details: string[] } {
 
 export class FormView {
   openLine: number | undefined;
+  /** Projektdaten auf- oder zugeklappt; undefined = automatisch (offen, solange Angaben fehlen) */
+  projectDataOpen: boolean | undefined;
   private items = new Map<number, Item>();
   private focusAfterRender: { line?: number; f?: string; value?: string; act?: string } | undefined;
 
@@ -167,6 +172,14 @@ export class FormView {
   ) {
     root.addEventListener('click', (ev) => this.onClick(ev));
     root.addEventListener('change', (ev) => this.onChange(ev));
+    // „toggle“ steigt nicht auf, daher in der Capture-Phase
+    root.addEventListener(
+      'toggle',
+      (ev) => {
+        if ((ev.target as HTMLElement).classList?.contains('fv-meta')) this.projectDataOpen = (ev.target as HTMLDetailsElement).open;
+      },
+      true,
+    );
     root.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && this.openLine !== undefined) {
         const line = this.openLine;
@@ -175,6 +188,16 @@ export class FormView {
         this.render();
       }
     });
+  }
+
+  /** Projektdaten aufklappen, hinscrollen und das erste leere Feld fokussieren. */
+  showProjectData() {
+    this.projectDataOpen = true;
+    this.render();
+    const meta = this.root.querySelector<HTMLElement>('.fv-meta');
+    meta?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const empty = [...(meta?.querySelectorAll<HTMLInputElement>('input[data-h]') ?? [])].find((i) => !i.value);
+    (empty ?? meta?.querySelector<HTMLInputElement>('input[data-h]'))?.focus({ preventScroll: true });
   }
 
   has(line: number) {
@@ -285,19 +308,31 @@ export class FormView {
   }
 
   private renderHeader(plan: Plan) {
-    const f = (key: HeaderKey, label: string, value: string, attrs = '') =>
-      field(label, `<input data-h="${key}" data-f="h-${key}" value="${esc(value)}" ${attrs}/>`);
+    const f = (key: HeaderKey, label: string, value: string, attrs = '', wide: boolean | 'span2' = false) =>
+      field(label, `<input data-h="${key}" data-f="h-${key}" value="${esc(value)}" ${attrs}${IMPORTANT[key] && !value ? ' class="missing"' : ''}/>`, wide);
     const vaOpts: [string, string][] = [['', 'Standard (C)'], ...VERLEGEARTEN.map((v): [string, string] => [v, VA_LABEL[v]])];
-    return `<details class="fv-meta" data-line="-1"${plan.title ? '' : ' open'}>
-      <summary><span class="fv-meta-title">${esc(plan.title ?? 'Ohne Namen')}</span><span class="fv-meta-sub">${esc([plan.project, plan.author, plan.date].filter(Boolean).join(' · ') || 'Kopfdaten')}</span></summary>
+    const values: Partial<Record<HeaderKey, string | undefined>> = { projekt: plan.project, anlage: plan.site, verteiler: plan.title, bearbeiter: plan.author };
+    const missing = (Object.keys(IMPORTANT) as HeaderKey[]).filter((k) => !values[k]).map((k) => IMPORTANT[k]!);
+    const open = this.projectDataOpen ?? missing.length > 0;
+    const sub = [plan.project, plan.author, plan.date].filter(Boolean).join(' · ');
+    const hint = missing.length ? `<span class="fv-meta-missing">${esc(missing.join(', '))} fehl${missing.length === 1 ? 't' : 'en'}</span>` : '';
+    const mine = remembered('bearbeiter') || remembered('firma');
+    return `<details class="fv-meta" data-line="-1"${open ? ' open' : ''}>
+      <summary><span class="fv-meta-label">Projektdaten</span><span class="fv-meta-title">${esc(plan.title ?? 'Ohne Namen')}</span><span class="fv-meta-sub">${esc(sub)}</span>${hint}</summary>
       <div class="fv-grid">
+        ${f('projekt', 'Projekt', plan.project ?? '', 'placeholder="z.B. Einfamilienhaus Muster"', 'span2')}
+        ${f('anlage', 'Anlage (Adresse)', plan.site ?? '', 'placeholder="Straße, PLZ Ort"', 'span2')}
+        ${f('auftraggeber', 'Auftraggeber', plan.client ?? '', 'placeholder="optional"')}
         ${f('verteiler', 'Verteiler', plan.title ?? '', 'placeholder="z.B. UV Erdgeschoss"')}
-        ${f('projekt', 'Projekt', plan.project ?? '')}
-        ${f('bearbeiter', 'Bearbeiter', plan.author ?? '')}
+        ${f('bearbeiter', 'Bearbeiter', plan.author ?? '', 'placeholder="dein Name"')}
+        ${f('firma', 'Firma', plan.company ?? '', 'placeholder="optional"')}
         ${f('datum', 'Datum', plan.date ?? '', 'placeholder="leer = heute"')}
         ${field('Verlegeart (Standard)', `<select data-h="verlegeart" data-f="h-verlegeart">${vaOpts
           .map(([v, l]) => `<option value="${v}"${(plan.headerLines.verlegeart ? plan.verlegeart : '') === v ? ' selected' : ''}>${esc(l)}</option>`)
-          .join('')}</select>`, true)}
+          .join('')}</select>`)}
+        <p class="fv-note wide">Bearbeiter und Firma merkt sich dieser Browser und trägt sie bei „Neu“ ein.${
+          mine ? ` <button type="button" class="link" data-act="forget-person">Nicht mehr merken</button>` : ''
+        }</p>
       </div>
     </details>`;
   }
@@ -321,7 +356,7 @@ export class FormView {
     return `<div class="fv-row lvl-${level} ${cls}${open ? ' open' : ''}${worst ? ' has-' + worst : ''}" data-line="${line}">
       <button type="button" class="fv-main" data-act="toggle" data-line="${line}" aria-expanded="${open}">
         ${bmk ? `<span class="fv-bmk">${esc(bmk)}</span>` : ''}<span class="fv-title">${esc(title)}</span>${badge}
-        <span class="fv-details">${details.map(esc).join(' · ')}</span>
+        <span class="fv-details">${details.filter(Boolean).map(esc).join(' · ')}</span>
       </button>
       <span class="fv-tools">
         ${tools.up !== undefined ? btn('up', 'Nach oben', '↑', tools.up) + btn('down', 'Nach unten', '↓', tools.down) : ''}
@@ -413,7 +448,10 @@ export class FormView {
 
     if (target.dataset.h) {
       const key = target.dataset.h as HeaderKey;
-      this.deferApply(setHeader(src, plan, key, (target as HTMLInputElement).value), -1);
+      if (key === 'bearbeiter' || key === 'firma') remember(key, (target as HTMLInputElement).value);
+      const value = (target as HTMLInputElement).value;
+      // erst beim Übernehmen berechnen: schnell nacheinander geänderte Felder überschreiben sich sonst
+      this.deferApply(() => setHeader(this.ctx.source(), this.ctx.result().plan, key, value), -1);
       return;
     }
 
@@ -490,8 +528,9 @@ export class FormView {
   }
 
   /** Erst übernehmen, wenn der Fokus (z.B. per Tab) zum nächsten Feld gewandert ist. */
-  private deferApply(edit: EditResult, focusLine: number | undefined, followLine = false) {
+  private deferApply(editOrFn: EditResult | (() => EditResult), focusLine: number | undefined, followLine = false) {
     setTimeout(() => {
+      const edit = typeof editOrFn === 'function' ? editOrFn() : editOrFn;
       this.rememberFocus(followLine ? edit.line : focusLine);
       if (followLine && edit.line) this.openLine = edit.line;
       this.ctx.apply(edit, true);
@@ -516,6 +555,11 @@ export class FormView {
     };
 
     switch (act) {
+      case 'forget-person':
+        forget();
+        this.ctx.toast('Bearbeiter und Firma werden nicht mehr gemerkt', false);
+        this.render();
+        return;
       case 'toggle':
         this.openLine = this.openLine === line ? undefined : line;
         this.focusAfterRender = { act: 'toggle', line };
