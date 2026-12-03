@@ -88,6 +88,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `projekt`, `verteiler`, `bearbeiter` | `verteiler "UV Erdgeschoss"` |
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
+| `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
 | `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung) |
 | `hauptschalter` | `hauptschalter 63A 3p` |
 | `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
@@ -174,8 +175,12 @@ Tests und Typprüfung:
 npm test && npm run typecheck
 ```
 
-Zusätzlich Stromkreisliste und Stückliste als eigene Blätter speichern
-(`einfamilienhaus-2.svg`, `einfamilienhaus-3.svg` …):
+Bei vielen Stromkreisen hat der Plan Folgeblätter (höchstens 14 Abgänge je Blatt, damit die
+Schrift im Ausdruck lesbar bleibt). Sie werden als `einfamilienhaus-2.svg` … mitgeschrieben.
+Getrennt wird zwischen Gruppen; nur ein RCD mit mehr Kreisen als auf ein Blatt passen läuft
+mit „Fortsetzung“ auf das nächste Blatt weiter.
+
+Zusätzlich Stromkreisliste und Stückliste als weitere, fortlaufend nummerierte Blätter speichern:
 
 ```bash
 npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaetter
@@ -183,7 +188,7 @@ npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaette
 
 PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern. Gedruckt werden
 nur fertige Blätter im Format A4 quer, alle mit Rahmen, Schriftfeld und „Blatt n von m“:
-Blatt 1 der Plan, danach die Stromkreisliste (mit Phasenbelastung) und die Stückliste (mit
+zuerst der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung) und die Stückliste (mit
 Platzbedarf). Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
 Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
