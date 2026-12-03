@@ -21,6 +21,8 @@
 body {
   margin: 0;
   height: 100vh;
+  /* Handy: Höhe ohne die ein- und ausfahrende Adressleiste */
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -316,14 +318,6 @@ td {
   overflow-x: auto;
 }
 
-@media (max-width: 900px) {
-  main {
-    grid-template-columns: 1fr;
-  }
-  .editor-pane {
-    height: 50vh;
-  }
-}
 
 /* Druckblätter werden nur beim Drucken gezeigt */
 .print-pages {
@@ -343,7 +337,8 @@ td {
   }
   /* Gedruckt werden nur die fertigen Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen */
   .toolbar,
-  main {
+  main,
+  .pane-tabs {
     display: none;
   }
   .print-pages {
@@ -658,6 +653,15 @@ body[data-view='text'] .form-view {
   gap: 6px;
   font-size: 13px;
 }
+/* Häkchen nicht wie Textfelder darstellen (sonst breite leere Kästen) */
+.ff .chk input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .fv-form-foot {
   display: flex;
   justify-content: space-between;
@@ -945,4 +949,154 @@ button.link {
   gap: 8px;
   justify-content: flex-end;
   flex-wrap: wrap;
+}
+
+/* --- Kopfleiste: Befehle und Menü-Knopf ---------------------------------------------- */
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.menu-toggle,
+.pane-tabs {
+  display: none;
+}
+
+/* --- Schmale Bildschirme (Handy, Tablet hochkant) ------------------------------------
+   Bearbeiten und Plan einzeln, umgeschaltet über die Leiste unten (Daumen-Reichweite). */
+@media (max-width: 900px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  .editor-pane {
+    border-right: 0;
+  }
+  body[data-pane='edit'] .output-pane,
+  body[data-pane='plan'] .editor-pane {
+    display: none;
+  }
+  .output-pane {
+    padding: 10px;
+  }
+  .pane-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+  .pane-tabs button {
+    flex: 1;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    border-color: transparent;
+    color: var(--muted);
+  }
+  .pane-tabs button[aria-pressed='true'] {
+    background: #eef3fb;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .pane-badge {
+    display: inline-block;
+    min-width: 20px;
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 12px;
+    line-height: 20px;
+    color: #fff;
+  }
+  .pane-badge.sev-fehler {
+    background: var(--fehler);
+  }
+  .pane-badge.sev-warnung {
+    background: var(--warnung);
+  }
+  .pane-badge[hidden] {
+    display: none;
+  }
+  /* Hinweis „Plan ersetzt“ über der Umschaltleiste, nicht darauf */
+  .toast {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 24px);
+  }
+}
+
+/* Handy: Befehle hinter „☰ Menü“, damit oben Platz für den Plan bleibt */
+@media (max-width: 760px) {
+  .toolbar {
+    position: relative;
+    flex-wrap: nowrap;
+    padding: 6px 10px;
+  }
+  .subtitle {
+    display: none;
+  }
+  .menu-toggle {
+    display: inline-block;
+  }
+  .toolbar-actions {
+    display: none;
+  }
+  .toolbar-actions.open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 8px;
+    z-index: 30;
+    min-width: 240px;
+    max-height: calc(100dvh - 80px);
+    overflow: auto;
+    padding: 6px;
+    gap: 4px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  }
+  .toolbar-actions > button,
+  .toolbar-actions > .button,
+  .toolbar-actions summary {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+  .toolbar-actions .menu-list {
+    position: static;
+    min-width: 0;
+    margin: 4px 0 0 14px;
+    box-shadow: none;
+  }
+  .reports {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Finger statt Maus: größere Tippflächen */
+@media (pointer: coarse) {
+  button,
+  .button {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 15px;
+  }
+  button.icon {
+    min-width: 44px;
+  }
+  .menu-list button {
+    min-height: 44px;
+  }
+  .ff .chk input {
+    width: 24px;
+    height: 24px;
+  }
+  .chk {
+    min-height: 40px;
+    font-size: 15px;
+  }
 }

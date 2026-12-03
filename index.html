@@ -3,7 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f5fbf" />
+    <meta name="description" content="Verteilerpläne (Hausinstallation) aus Text erzeugen und prüfen" />
     <title>stromplan</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/web/style.css" />
   </head>
   <body>
@@ -11,19 +16,22 @@
       <h1>stromplan</h1>
       <span class="subtitle">Verteilerpläne aus Text</span>
       <div class="spacer"></div>
-      <button id="btn-example" type="button">Beispiel laden</button>
-      <button id="btn-new" type="button">Neu</button>
-      <label class="button">Öffnen…<input id="file-open" type="file" accept=".strom,.txt" hidden /></label>
-      <button id="btn-save" type="button" title="Plan als .strom-Datei speichern">Speichern</button>
-      <details class="menu" id="menu-export">
-        <summary class="button">Exportieren ▾</summary>
-        <div class="menu-list" role="menu">
-          <button id="btn-copy" type="button" role="menuitem">Text kopieren</button>
-          <button id="btn-svg" type="button" role="menuitem">Planblätter als SVG</button>
-          <button id="btn-preview" type="button" role="menuitem">Druckansicht (nur Plan)</button>
-        </div>
-      </details>
-      <button id="btn-print" type="button" class="primary" title="Alle Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen. Für maßhaltige Streifen im Druckdialog Skalierung 100 % (tatsächliche Größe) wählen.">Drucken / PDF</button>
+      <button id="btn-menu" type="button" class="menu-toggle" aria-expanded="false" aria-controls="toolbar-actions">☰ Menü</button>
+      <div id="toolbar-actions" class="toolbar-actions">
+        <button id="btn-example" type="button">Beispiel laden</button>
+        <button id="btn-new" type="button">Neu</button>
+        <label class="button">Öffnen…<input id="file-open" type="file" accept=".strom,.txt" hidden /></label>
+        <button id="btn-save" type="button" title="Plan als .strom-Datei speichern">Speichern</button>
+        <details class="menu" id="menu-export">
+          <summary class="button">Exportieren ▾</summary>
+          <div class="menu-list" role="menu">
+            <button id="btn-copy" type="button" role="menuitem">Text kopieren</button>
+            <button id="btn-svg" type="button" role="menuitem">Planblätter als SVG</button>
+            <button id="btn-preview" type="button" role="menuitem">Druckansicht (nur Plan)</button>
+          </div>
+        </details>
+        <button id="btn-print" type="button" class="primary" title="Alle Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen. Für maßhaltige Streifen im Druckdialog Skalierung 100 % (tatsächliche Größe) wählen.">Drucken / PDF</button>
+      </div>
     </header>
 
     <main>
@@ -110,6 +118,11 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
         </div>
       </section>
     </main>
+    <!-- Nur auf schmalen Bildschirmen (Handy, Tablet hochkant): zwischen Bearbeiten und Plan umschalten -->
+    <nav class="pane-tabs" aria-label="Bereich">
+      <button type="button" data-pane="edit" aria-pressed="true">Bearbeiten</button>
+      <button type="button" data-pane="plan" aria-pressed="false">Plan &amp; Prüfung <span id="pane-badge" class="pane-badge" hidden></span></button>
+    </nav>
     <div id="print-view" class="print-view" role="dialog" aria-label="Druckansicht" hidden>
       <div class="print-bar">
         <strong>Druckansicht</strong>

@@ -212,6 +212,38 @@ tatsächlicher Größe gedruckt wird (Skalierung 100 %, nicht „An Seite anpass
 Die Breiten sind Richtwerte aus der Stückliste (`src/core/lists.ts`).
 Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
+## Unterwegs: Handy und Tablet
+
+stromplan ist eine installierbare Web-App (PWA). Einmal mit Netz im Browser öffnen (Chrome auf
+Android), dann im Menü ⋮ „App installieren“ bzw. „Zum Startbildschirm hinzufügen“ wählen. Danach
+startet sie wie eine App vom Homescreen und läuft **auch ohne Netz**: Ein Service Worker hält alle
+Dateien im Gerät, der Plan selbst liegt im Speicher des Browsers. Nach einem Update auf dem Server
+genügt es, die App einmal mit Netz zu öffnen.
+
+Auf schmalen Bildschirmen (Handy, Tablet hochkant) schaltet die Leiste unten zwischen
+**Bearbeiten** und **Plan & Prüfung** um; die Zahl daran zeigt Fehler und Warnungen. Die Befehle der
+Kopfleiste stecken hinter „☰ Menü“. Antippen des Plans vergrößert ihn, mit dem Finger verschieben.
+Auf dem Tablet quer bleibt die Ansicht wie am PC nebeneinander.
+
+Achtung: Der Plan im Browser ist nur eine Arbeitskopie. Wichtige Pläne mit „Speichern“ als
+`.strom`-Datei sichern.
+
+### Auf dem eigenen Server bereitstellen
+
+Die App ist rein statisch (keine Datenbank, kein Server-Programm). Nötig ist nur ein Webserver
+mit **HTTPS** (ohne HTTPS kein Offline-Betrieb und keine Installation). Vorlagen in `deploy/`:
+
+1. Auf dem Server einen Ordner anlegen, z. B. `/opt/stromplan`, und `deploy/docker-compose.yml`
+   sowie `deploy/nginx.conf` hineinkopieren, Unterordner `html` anlegen.
+2. Vom Rechner mit dem Repo aus bauen und hochladen:
+   `npm run deploy -- benutzer@server:/opt/stromplan/html` (braucht `rsync` und SSH-Zugang).
+3. Auf dem Server `docker compose up -d` im Ordner `/opt/stromplan` (Port 8085).
+4. Im Reverse-Proxy (z. B. Nginx Proxy Manager) einen Proxy-Host, etwa `strom.example.org`,
+   auf `http://<server>:8085` anlegen und ein Let's-Encrypt-Zertifikat aktivieren.
+
+Ohne Docker: Den Inhalt von `dist/` in einen vorhandenen nginx legen und die Regeln aus
+`deploy/nginx.conf` übernehmen (wichtig: `sw.js` mit `Cache-Control: no-cache`).
+
 ## Ideen für die nächsten Versionen
 
 - Mehrere Verteiler (Zählerschrank → UV EG → UV OG) mit Verweisen

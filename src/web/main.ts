@@ -93,6 +93,11 @@ function update() {
       : [e && `<span class="sev-fehler">${e} Fehler</span>`, w && `<span class="sev-warnung">${w} Warnung${w > 1 ? 'en' : ''}</span>`, h && `<span class="sev-hinweis">${h} Hinweis${h > 1 ? 'e' : ''}</span>`]
           .filter(Boolean)
           .join(' · ');
+  // Zähler am Umschalter „Plan & Prüfung“ (schmale Bildschirme)
+  const badge = $('pane-badge');
+  badge.hidden = e + w === 0;
+  badge.textContent = String(e + w);
+  badge.className = `pane-badge ${e ? 'sev-fehler' : 'sev-warnung'}`;
   $('diagnostics').innerHTML = diagnostics
     .map(
       (d) =>
@@ -217,6 +222,7 @@ $('reports').addEventListener('click', (ev) => {
 });
 
 function focusLine(line: number) {
+  setPane('edit');
   if (view === 'form' && formView.has(line)) formView.open(line);
   else {
     setView('text');
@@ -253,6 +259,32 @@ function setView(v: View) {
 }
 
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view as View)));
+
+// --- Schmale Bildschirme (Handy, Tablet hochkant) ---------------------------------------
+// Bearbeiten und Plan liegen dort nicht nebeneinander, sondern werden unten umgeschaltet.
+type Pane = 'edit' | 'plan';
+function setPane(p: Pane) {
+  document.body.dataset.pane = p;
+  document.querySelectorAll<HTMLButtonElement>('[data-pane]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pane === p)));
+}
+document.querySelectorAll<HTMLButtonElement>('[data-pane]').forEach((b) => b.addEventListener('click', () => setPane(b.dataset.pane as Pane)));
+
+// Kopfleiste: auf dem Handy stecken alle Befehle hinter „☰ Menü“
+const menuBtn = $<HTMLButtonElement>('btn-menu');
+const actions = $('toolbar-actions');
+function setMenu(open: boolean) {
+  actions.classList.toggle('open', open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+}
+menuBtn.addEventListener('click', () => setMenu(!actions.classList.contains('open')));
+actions.addEventListener('click', (ev) => {
+  const t = ev.target as HTMLElement;
+  if (t.closest('summary') || !t.closest('button, label')) return;
+  setTimeout(() => setMenu(false), t.closest('#btn-copy') ? 1500 : 0);
+});
+document.addEventListener('click', (ev) => {
+  if (actions.classList.contains('open') && !actions.contains(ev.target as Node) && ev.target !== menuBtn) setMenu(false);
+});
 $('btn-undo').addEventListener('click', undo);
 $('btn-redo').addEventListener('click', redo);
 
@@ -358,6 +390,7 @@ $('btn-example').addEventListener('click', async () => {
 $('btn-new').addEventListener('click', async () => {
   if (!(await confirmReplace())) return;
   setSource(newPlan());
+  setPane('edit');
   setView('form');
   formView.showProjectData();
 });
@@ -441,6 +474,7 @@ if (embedded) {
 // Klick aufs Schriftfeld öffnet die Projektdaten, sonst Vergrößern/Verkleinern
 planEl.addEventListener('click', (ev) => {
   if ((ev.target as Element).closest('.schriftfeld')) {
+    setPane('edit');
     setView('form');
     formView.showProjectData();
   } else planEl.classList.toggle('zoom');
@@ -456,6 +490,9 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && exportMenu.open) {
     exportMenu.open = false;
     exportMenu.querySelector('summary')!.focus();
+  } else if (ev.key === 'Escape' && actions.classList.contains('open')) {
+    setMenu(false);
+    menuBtn.focus();
   }
 });
 
@@ -464,4 +501,26 @@ if (load(SAVED_KEY) === null && source.value === example) markSaved();
 updateHistoryButtons();
 document.body.dataset.view = '';
 setView(view);
+setPane('edit');
 update();
+
+// --- Offline-Betrieb ---------------------------------------------------------------------
+// Der Service Worker (sw.js, beim Build erzeugt) speichert die App im Gerät. Der Plan selbst
+// liegt ohnehin im Browserspeicher. Nur im fertigen Build, nicht bei npm run dev.
+if ('serviceWorker' in navigator && import.meta.env.PROD && !embedded) {
+  const first = !navigator.serviceWorker.controller;
+  navigator.serviceWorker
+    .register('./sw.js')
+    .then((reg) => {
+      if (!first) return;
+      const sw = reg.installing ?? reg.waiting;
+      sw?.addEventListener('statechange', () => {
+        if (sw.state === 'activated') toast('Bereit für den Offline-Betrieb', false);
+      });
+    })
+    .catch(() => {
+      /* ohne Offline-Betrieb weiterarbeiten */
+    });
+}
+// Als installierte App: den Browser bitten, den gespeicherten Plan nicht von sich aus zu löschen
+if (window.matchMedia('(display-mode: standalone)').matches) navigator.storage?.persist?.().catch(() => {});
