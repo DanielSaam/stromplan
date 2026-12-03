@@ -29,9 +29,10 @@ immer einen **neuen** Plan an, ersetzen also nichts; eine schon vorhandene gleic
 nur geöffnet. Der Name in der Liste ergibt sich aus Projekt und Verteiler.
 
 **Teilen** gibt den Plan als `.strom`-Datei über das Teilen-Menü des Geräts weiter (WhatsApp,
-Mail, Drive …). Chrome auf Android lässt nur bekannte Endungen zu, daher heißt die Datei dort
-`….strom.txt`; „Öffnen…“ liest sie genauso. Ohne Teilen-Funktion (z. B. Firefox am PC) wird
-die Datei heruntergeladen. Umgekehrt erscheint die **installierte** App im Teilen-Menü von
+Mail, Drive …). Chrome lässt beim Teilen nur bekannte Endungen zu, daher heißt die Datei
+`….strom.txt`; „Öffnen…“ liest sie genauso. Kann der Browser keine Dateien teilen (z. B. Firefox
+auf Android), wird der Text geteilt; ohne Teilen-Funktion (z. B. Firefox am PC) wird die Datei
+heruntergeladen. Umgekehrt erscheint die **installierte** App im Teilen-Menü von
 Android: Eine dorthin geteilte `.strom`-Datei öffnet sich als neuer Plan.
 
 „Speichern“ lädt die `.strom`-Datei herunter. „Text kopieren“, SVG-Export und die Druckansicht

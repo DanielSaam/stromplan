@@ -433,28 +433,40 @@ function saveFile() {
 
 /**
  * Plan als Datei über das Teilen-Menü des Geräts weitergeben (WhatsApp, Mail, Drive …).
- * Chrome teilt nur bekannte Dateiendungen; .strom gehört nicht dazu, dann als .strom.txt.
- * Ohne Teilen-Funktion (z. B. Firefox am PC): herunterladen.
+ * Chrome teilt nur Dateien mit bekannter Endung. Das prüft erst das eigentliche Teilen,
+ * nicht canShare(): eine .strom-Datei scheitert dort mit NotAllowedError. Deshalb immer .strom.txt.
+ * Kann der Browser keine Dateien teilen (z. B. Firefox auf Android), wird der Text geteilt;
+ * geht gar kein Teilen (z. B. Firefox am PC), wird die Datei heruntergeladen.
+ * Wichtig: navigator.share() muss direkt im Tipp aufgerufen werden (ohne vorheriges await),
+ * sonst lehnt der Browser mit NotAllowedError ab.
  */
-async function sharePlan(id: string) {
+function sharePlan(id: string) {
   const name = store.meta(id)?.name ?? 'stromplan';
   const text = id === currentId ? source.value : (store.text(id) ?? '');
   const base = fileBaseName(name);
-  const files = [new File([text], `${base}.strom`, { type: 'text/plain' }), new File([text], `${base}.strom.txt`, { type: 'text/plain' })];
-  const file = files.find((f) => navigator.canShare?.({ files: [f] }));
-  try {
-    if (file) await navigator.share({ files: [file], title: name });
-    else if (navigator.share) await navigator.share({ title: name, text });
-    else {
-      download(`${base}.strom`, text, 'text/plain;charset=utf-8');
-      toast('Teilen geht in diesem Browser nicht – Datei heruntergeladen', false);
+  const fallback = (why: string) => {
+    download(`${base}.strom`, text, 'text/plain;charset=utf-8');
+    toast(`${why} – Datei heruntergeladen`, false);
+  };
+  const canShare = (data: ShareData) => {
+    try {
+      return !!navigator.share && (navigator.canShare ? navigator.canShare(data) : !data.files);
+    } catch {
+      return false;
     }
-  } catch (e) {
-    if ((e as DOMException).name !== 'AbortError') {
-      download(`${base}.strom`, text, 'text/plain;charset=utf-8');
-      toast('Teilen hat nicht geklappt – Datei heruntergeladen', false);
-    }
-  }
+  };
+  const candidates: ShareData[] = [
+    { files: [new File([text], `${base}.strom.txt`, { type: 'text/plain' })] },
+    { title: name, text },
+  ];
+  const data = candidates.find(canShare);
+  if (!data) return fallback('Teilen geht in diesem Browser nicht');
+  navigator.share(data).catch((e: unknown) => {
+    const err = e as { name?: string; message?: string };
+    if (err?.name === 'AbortError') return; // Teilen-Menü geschlossen
+    console.error('Teilen fehlgeschlagen', e);
+    fallback(`Teilen hat nicht geklappt (${err?.name ?? 'Fehler'}${err?.message ? `: ${err.message}` : ''})`);
+  });
 }
 
 /** Vorlage für „Neu“: Bearbeiter, Firma und Datum vorbelegt, Projekt und Anlage im Formular auszufüllen. */
