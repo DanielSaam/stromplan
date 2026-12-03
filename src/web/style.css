@@ -351,9 +351,12 @@ td {
     padding: 0;
     break-after: page;
   }
+  /* Blatt hat das Seitenverhältnis von 277 × 190 mm; etwas Luft gegen Rundung → keine Leerseite */
   .plan svg {
-    width: 100%;
-    max-height: 185mm;
+    width: auto;
+    height: 188mm;
+    max-width: 100%;
+    margin: 0 auto;
   }
   .reports {
     display: block;

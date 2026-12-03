@@ -20,6 +20,11 @@ const Y_L2 = 370;
 const Y_TAB = 455;
 const ROW_H = 20;
 const NAME_H = 150;
+/** Seitenverhältnis des bedruckbaren Bereichs von A4 quer mit 10 mm Rand (277 × 190 mm) */
+const SHEET_RATIO = 277 / 190;
+const SHEET_MARGIN = 28;
+const TITLE_H = 80;
+const TITLE_GAP = 24;
 const ROWS = ['BMK', 'Schutzorgan', 'RCD / Typ', 'Phase', 'Leitung', 'Querschnitt', 'Länge', 'Leistung'] as const;
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -208,12 +213,10 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     }
   }
 
-  // Platz für die Beschriftung rechts neben dem letzten RCD/ÜSS-Symbol
-  const contentRight = Math.max(FIRST_X + COL * Math.max(col, 1) - COL / 2, ...drops.map((x) => x + 90), 560);
-  const width = contentRight + 20;
+  // Rechte Kante des Spaltenrasters und des gesamten Inhalts (inkl. Beschriftung neben RCD/ÜSS)
+  const tableRight = FIRST_X + COL * Math.max(col, 1) - COL / 2;
+  const contentRight = Math.max(tableRight, ...drops.map((x) => x + 90), FEED_X + 150);
   const tableBottom = Y_TAB + ROWS.length * ROW_H + NAME_H;
-  const titleTop = tableBottom + 20;
-  const height = titleTop + 100;
 
   // Einspeisung
   const feed = plan.feed;
@@ -232,18 +235,18 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     s.text(FEED_X + 14, Y_MS + 14, `Hauptschalter ${formatNumber(plan.mainSwitch.ratedCurrent)}A ${plan.mainSwitch.poles}p`, { size: 9 });
   }
 
-  // Sammelschiene
+  // Sammelschiene; die Netzangabe steht links über der Schiene, dort kreuzt keine Abgangsleitung
   const busRight = Math.max(FEED_X + 40, ...drops);
   s.line(FEED_X, Y_BUS, busRight, Y_BUS, ' stroke-width="3"');
   s.raw(`<circle cx="${FEED_X}" cy="${Y_BUS}" r="2.5" fill="black"/>`);
-  s.text(busRight - 10, Y_BUS - 8, '3/N/PE ~ 400/230 V 50 Hz', { size: 9, anchor: 'end' });
+  s.text(FEED_X + 12, Y_BUS - 8, '3/N/PE ~ 400/230 V 50 Hz', { size: 9 });
 
   // Beschriftungstabelle
   const tableLeft = 10;
   const firstColLeft = FIRST_X - COL / 2;
   s.raw('<g stroke-width="0.6">');
-  for (let i = 0; i <= ROWS.length; i++) s.line(tableLeft, Y_TAB + i * ROW_H, contentRight, Y_TAB + i * ROW_H);
-  s.line(tableLeft, tableBottom, contentRight, tableBottom);
+  for (let i = 0; i <= ROWS.length; i++) s.line(tableLeft, Y_TAB + i * ROW_H, tableRight, Y_TAB + i * ROW_H);
+  s.line(tableLeft, tableBottom, tableRight, tableBottom);
   s.line(tableLeft, Y_TAB, tableLeft, tableBottom);
   s.line(firstColLeft, Y_TAB, firstColLeft, tableBottom);
   for (const c of columns) s.line(c.x + COL / 2, Y_TAB, c.x + COL / 2, tableBottom);
@@ -260,9 +263,26 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     lines.forEach((l, i) => s.text(x0 + i * 13, tableBottom - 8, l, { size: 10, rotate: true }));
   }
 
-  // Schriftfeld
+  // --- Blatt ------------------------------------------------------------------------
+  // Immer im Seitenverhältnis A4 quer (bedruckbarer Bereich), damit der Ausdruck die Seite füllt.
+  // Die Schaltung steht mittig auf dem Blatt, Rahmen und Schriftfeld am Rand. Bei wenigen
+  // Stromkreisen bleibt der Maßstab gleich, es wird nur mehr Rand gelassen.
+  const content = { left: tableLeft, top: Y_FEED_TOP - 20, right: contentRight, bottom: tableBottom };
+  const contentW = content.right - content.left;
+  const contentH = content.bottom - content.top;
+  const neededW = contentW + 2 * SHEET_MARGIN;
+  const neededH = contentH + SHEET_MARGIN + TITLE_GAP + TITLE_H + SHEET_MARGIN;
+  const width = Math.round(Math.max(neededW, neededH * SHEET_RATIO));
+  const height = Math.round(Math.max(neededH, width / SHEET_RATIO));
+  const titleTop = height - SHEET_MARGIN - TITLE_H;
+  // waagerecht mittig, senkrecht mittig im Bereich über dem Schriftfeld
+  const dx = Math.round((width - contentW) / 2 - content.left);
+  const areaH = titleTop - TITLE_GAP - SHEET_MARGIN;
+  const dy = Math.round(SHEET_MARGIN + (areaH - contentH) / 2 - content.top);
+
+  const sheet = new Svg();
   const tbW = 360;
-  const tbX = width - 10 - tbW;
+  const tbX = width - SHEET_MARGIN - tbW;
   const date = plan.date ?? opts.date ?? '';
   const fields: [string, string][] = [
     ['Projekt', plan.project ?? ''],
@@ -270,23 +290,26 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
     ['Bearbeiter', plan.author ?? ''],
     ['Datum', date],
   ];
-  s.raw('<g stroke-width="0.6">');
-  s.raw(`<rect x="${tbX}" y="${titleTop}" width="${tbW}" height="80" fill="none"/>`);
-  for (let i = 1; i < fields.length; i++) s.line(tbX, titleTop + i * 20, tbX + tbW, titleTop + i * 20);
-  s.line(tbX + 80, titleTop, tbX + 80, titleTop + 80);
-  s.raw('</g>');
+  sheet.raw('<g stroke-width="0.6">');
+  sheet.raw(`<rect x="${tbX}" y="${titleTop}" width="${tbW}" height="${TITLE_H}" fill="none"/>`);
+  for (let i = 1; i < fields.length; i++) sheet.line(tbX, titleTop + i * 20, tbX + tbW, titleTop + i * 20);
+  sheet.line(tbX + 80, titleTop, tbX + 80, titleTop + TITLE_H);
+  sheet.raw('</g>');
   fields.forEach(([k, v], i) => {
-    s.text(tbX + 6, titleTop + i * 20 + 14, k, { size: 10, bold: true });
-    s.text(tbX + 86, titleTop + i * 20 + 14, v, { size: k === 'Verteiler' ? 12 : 10, bold: k === 'Verteiler' });
+    sheet.text(tbX + 6, titleTop + i * 20 + 14, k, { size: 10, bold: true });
+    sheet.text(tbX + 86, titleTop + i * 20 + 14, v, { size: k === 'Verteiler' ? 12 : 10, bold: k === 'Verteiler' });
   });
-  s.text(10, height - 14, 'Einpoliger Übersichtsschaltplan · erstellt mit stromplan', { size: 8 });
+  sheet.text(SHEET_MARGIN, height - SHEET_MARGIN, 'Einpoliger Übersichtsschaltplan · erstellt mit stromplan', { size: 8 });
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif">`,
     `<rect x="0" y="0" width="${width}" height="${height}" fill="white"/>`,
-    `<rect x="4" y="4" width="${width - 8}" height="${height - 8}" fill="none" stroke="black" stroke-width="1"/>`,
+    `<rect x="8" y="8" width="${width - 16}" height="${height - 16}" fill="none" stroke="black" stroke-width="1"/>`,
     `<g stroke="black" stroke-width="1.5" stroke-linecap="round" fill="black">`,
+    `<g transform="translate(${dx} ${dy})">`,
     ...s.parts,
+    '</g>',
+    ...sheet.parts,
     '</g>',
     '</svg>',
   ].join('\n');
