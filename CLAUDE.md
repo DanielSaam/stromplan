@@ -2,6 +2,8 @@
 
 - Sprache: Deutsch (Code-Kommentare, Commits, Oberfläche, Antworten).
 - Git: Änderungen direkt auf `main` committen und pushen, keine Feature-Branches (Wunsch des Projektinhabers).
+- Haupt-Repo ist GitHub (`https://github.com/DanielSaam/stromplan`). Gitea (`gitea.dansbude.org/daniel/stromplan`) ist nur ein Pull-Spiegel: dorthin nie pushen.
+- Jeder Push auf `main` veröffentlicht über `.github/workflows/pages.yml` nach GitHub Pages.
 - Vor dem Commit: `npm test && npm run typecheck && npm run build`.
 - Nach Änderungen an Parser oder Renderer das Beispiel-SVG neu erzeugen:
   `npm run plan -- beispiele/einfamilienhaus.strom -o beispiele/einfamilienhaus.svg`

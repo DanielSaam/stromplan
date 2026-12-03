@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://gitea.dansbude.org/daniel/stromplan"
+    "url": "https://github.com/DanielSaam/stromplan"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
