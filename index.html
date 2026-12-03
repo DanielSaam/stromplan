@@ -15,13 +15,17 @@
     <header class="toolbar">
       <h1>stromplan</h1>
       <span class="subtitle">Verteilerpläne aus Text</span>
+      <button id="btn-plans" type="button" class="plan-switch" title="Pläne im Gerät: wechseln, teilen, löschen" aria-haspopup="dialog">
+        <span class="pn-name"></span><span class="pn-count"></span><span aria-hidden="true">▾</span>
+      </button>
       <div class="spacer"></div>
       <button id="btn-menu" type="button" class="menu-toggle" aria-expanded="false" aria-controls="toolbar-actions">☰ Menü</button>
       <div id="toolbar-actions" class="toolbar-actions">
-        <button id="btn-example" type="button">Beispiel laden</button>
-        <button id="btn-new" type="button">Neu</button>
-        <label class="button">Öffnen…<input id="file-open" type="file" accept=".strom,.txt" hidden /></label>
-        <button id="btn-save" type="button" title="Plan als .strom-Datei speichern">Speichern</button>
+        <button id="btn-example" type="button" title="Beispielplan als neuen Plan im Gerät anlegen">Beispiel laden</button>
+        <button id="btn-new" type="button" title="Neuen, leeren Plan im Gerät anlegen">Neu</button>
+        <label class="button" title=".strom-Datei als neuen Plan im Gerät öffnen">Öffnen…<input id="file-open" type="file" accept=".strom,.txt,text/plain" hidden /></label>
+        <button id="btn-save" type="button" title="Plan als .strom-Datei herunterladen">Speichern</button>
+        <button id="btn-share" type="button" title="Plan als .strom-Datei teilen (WhatsApp, Mail, Drive …)">Teilen</button>
         <details class="menu" id="menu-export">
           <summary class="button">Exportieren ▾</summary>
           <div class="menu-list" role="menu">
@@ -135,13 +139,28 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
     </div>
     <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen), je Blatt eine Seite -->
     <div id="print-pages" class="print-pages" aria-hidden="true"></div>
-    <dialog id="dlg-replace" class="dialog" aria-labelledby="dlg-replace-title">
+    <dialog id="dlg-plans" class="dialog plans-dialog" aria-labelledby="dlg-plans-title">
+      <div class="plans-head">
+        <h2 id="dlg-plans-title">Pläne im Gerät</h2>
+        <button type="button" id="pl-close" class="icon" aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <div class="plans-actions">
+        <button type="button" id="pl-new" class="primary">+ Neuer Plan</button>
+        <button type="button" id="pl-open">Datei öffnen…</button>
+        <button type="button" id="pl-example">Beispiel</button>
+      </div>
+      <ul id="plan-list" class="plan-list"></ul>
+      <p class="plans-note">
+        Die Pläne liegen nur in diesem Browser auf diesem Gerät. Zum Sichern oder Weitergeben „Teilen“ oder „Speichern“
+        nutzen.
+      </p>
+    </dialog>
+    <dialog id="dlg-confirm" class="dialog" aria-labelledby="dlg-confirm-title">
       <form method="dialog">
-        <h2 id="dlg-replace-title">Ungespeicherte Änderungen</h2>
-        <p>Der aktuelle Plan wurde seit dem letzten Speichern geändert. Was soll mit den Änderungen passieren?</p>
+        <h2 id="dlg-confirm-title"></h2>
+        <p id="dlg-confirm-text"></p>
         <div class="dialog-buttons">
-          <button value="save" class="primary">Erst speichern</button>
-          <button value="discard">Verwerfen</button>
+          <button value="ok" id="dlg-confirm-ok" class="danger"></button>
           <button value="cancel">Abbrechen</button>
         </div>
       </form>

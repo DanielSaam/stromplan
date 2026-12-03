@@ -44,7 +44,24 @@ self.addEventListener('activate', (ev) => {
 
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  // Von einer anderen App geteilt (share_target im Manifest): ablegen und die App öffnen
+  if (req.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/teilen-empfangen')) {
+    ev.respondWith(
+      (async () => {
+        const form = await req.formData();
+        const file = form.get('datei');
+        const shared = file && typeof file !== 'string'
+          ? { name: file.name, text: await file.text() }
+          : { name: String(form.get('title') || 'Geteilter Plan'), text: String(form.get('text') || '') };
+        const cache = await caches.open('geteilt-stromplan');
+        await cache.put('geteilt', new Response(JSON.stringify(shared), { headers: { 'Content-Type': 'application/json' } }));
+        return Response.redirect('./?geteilt', 303);
+      })(),
+    );
+    return;
+  }
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (req.mode === 'navigate') {
     // Seite: erst Netz (höchstens 3 s, damit schwaches Netz nicht hängt), sonst gespeicherte Fassung
     ev.respondWith(

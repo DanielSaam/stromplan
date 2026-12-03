@@ -1,14 +1,12 @@
 /// <reference types="vite/client" />
 import example from '../../beispiele/einfamilienhaus.strom?raw';
-import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, phaseLoads, spaceRequirement } from '../core/index';
+import { billOfMaterials, circuitList, compile, formatNumber, MAX_UNBALANCE, parse, phaseLoads, spaceRequirement } from '../core/index';
 import type { CompileResult, Diagnostic, EditResult } from '../core/index';
 import { FormView } from './form';
 import { remembered } from './person';
+import { fileBaseName, PlanStore, planName, type KeyValueStore } from './store';
 
-const STORAGE_KEY = 'stromplan.source';
 const VIEW_KEY = 'stromplan.view';
-/** Text beim letzten Speichern/Öffnen, um ungespeicherte Änderungen zu erkennen */
-const SAVED_KEY = 'stromplan.saved';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const source = $<HTMLTextAreaElement>('source');
@@ -17,20 +15,36 @@ const planEl = $<HTMLDivElement>('plan');
 let last: CompileResult | undefined;
 
 // localStorage kann in eingebetteten Umgebungen gesperrt sein
-function load(key = STORAGE_KEY): string | null {
+function load(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function save(text: string, key = STORAGE_KEY) {
+function save(text: string, key: string) {
   try {
     localStorage.setItem(key, text);
   } catch {
     /* ohne Speicher weiterarbeiten */
   }
 }
+
+// --- Pläne im Gerät -----------------------------------------------------------------------
+function browserStorage(): KeyValueStore {
+  try {
+    if (localStorage) return localStorage;
+  } catch {
+    /* gesperrt: unten nur im Arbeitsspeicher */
+  }
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
+}
+const store = new PlanStore(browserStorage(), (text) => {
+  const { plan } = parse(text);
+  return { name: planName(plan.project, plan.title), ...(plan.site ? { site: plan.site } : {}) };
+});
+let currentId = '';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const LABEL = { fehler: 'Fehler', warnung: 'Warnung', hinweis: 'Hinweis' } as const;
@@ -74,7 +88,8 @@ function jumpToLine(line: number) {
 
 function update() {
   const text = source.value;
-  save(text);
+  store.update(currentId, text);
+  updatePlanSwitch();
   last = compile(text, { date: today() });
   const { plan, diagnostics, planSheets, sheets } = last;
 
@@ -327,41 +342,83 @@ function download(name: string, content: string, type: string) {
 }
 
 function fileBase() {
-  return (last?.plan.title ?? 'stromplan').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  return fileBaseName(store.meta(currentId)?.name ?? 'stromplan');
 }
 
-function setSource(text: string) {
-  applySource(text);
+/** Plan aus dem Gerät in den Editor laden; Rückgängig beginnt neu */
+function openPlan(id: string) {
+  clearTimeout(timer);
+  if (currentId && store.has(currentId)) store.update(currentId, source.value);
+  currentId = id;
+  store.setCurrent(id);
+  source.value = committed = store.text(id) ?? '';
+  undoStack.length = redoStack.length = 0;
+  updateHistoryButtons();
   source.scrollTop = 0;
   formView.projectDataOpen = undefined;
-  if (view === 'form') formView.render();
-  markSaved();
-  toast('Plan ersetzt', true);
+  update();
 }
 
-// --- Ungespeicherte Änderungen ---------------------------------------------------------
-function markSaved() {
-  save(source.value, SAVED_KEY);
+/** Text als neuen Plan anlegen und öffnen; gleicher Text vorhanden → diesen öffnen */
+function createPlan(text: string, message: string) {
+  const same = store.list().find((p) => store.text(p.id) === text && text !== newPlan());
+  if (same) {
+    openPlan(same.id);
+    toast(`„${same.name}“ war schon im Gerät und ist jetzt geöffnet`, false);
+    return;
+  }
+  openPlan(store.create(text));
+  toast(message, false);
 }
-const unsaved = () => source.value.trim() !== '' && source.value !== load(SAVED_KEY) && source.value !== example;
 
-/** Fragt nach, falls der Plan ungespeichert ist. true = weitermachen. */
-async function confirmReplace(): Promise<boolean> {
-  if (!unsaved()) return true;
-  const dlg = $<HTMLDialogElement>('dlg-replace');
+function updatePlanSwitch() {
+  const btn = $('btn-plans');
+  const name = store.meta(currentId)?.name ?? 'Plan';
+  btn.querySelector('.pn-name')!.textContent = name;
+  const n = store.list().length;
+  btn.querySelector('.pn-count')!.textContent = n > 1 ? `(${n})` : '';
+}
+
+/** Rückfrage mit eigenem Dialog. true = bestätigt. */
+async function confirmDialog(title: string, text: string, ok: string): Promise<boolean> {
+  const dlg = $<HTMLDialogElement>('dlg-confirm');
+  $('dlg-confirm-title').textContent = title;
+  $('dlg-confirm-text').textContent = text;
+  $('dlg-confirm-ok').textContent = ok;
   dlg.returnValue = 'cancel';
   dlg.showModal();
   await new Promise((r) => dlg.addEventListener('close', r, { once: true }));
-  if (dlg.returnValue === 'save') {
-    saveFile();
-    return true;
-  }
-  return dlg.returnValue === 'discard';
+  return dlg.returnValue === 'ok';
 }
 
 function saveFile() {
   download(`${fileBase()}.strom`, source.value, 'text/plain;charset=utf-8');
-  markSaved();
+}
+
+/**
+ * Plan als Datei über das Teilen-Menü des Geräts weitergeben (WhatsApp, Mail, Drive …).
+ * Chrome teilt nur bekannte Dateiendungen; .strom gehört nicht dazu, dann als .strom.txt.
+ * Ohne Teilen-Funktion (z. B. Firefox am PC): herunterladen.
+ */
+async function sharePlan(id: string) {
+  const name = store.meta(id)?.name ?? 'stromplan';
+  const text = id === currentId ? source.value : (store.text(id) ?? '');
+  const base = fileBaseName(name);
+  const files = [new File([text], `${base}.strom`, { type: 'text/plain' }), new File([text], `${base}.strom.txt`, { type: 'text/plain' })];
+  const file = files.find((f) => navigator.canShare?.({ files: [f] }));
+  try {
+    if (file) await navigator.share({ files: [file], title: name });
+    else if (navigator.share) await navigator.share({ title: name, text });
+    else {
+      download(`${base}.strom`, text, 'text/plain;charset=utf-8');
+      toast('Teilen geht in diesem Browser nicht – Datei heruntergeladen', false);
+    }
+  } catch (e) {
+    if ((e as DOMException).name !== 'AbortError') {
+      download(`${base}.strom`, text, 'text/plain;charset=utf-8');
+      toast('Teilen hat nicht geklappt – Datei heruntergeladen', false);
+    }
+  }
 }
 
 /** Vorlage für „Neu“: Bearbeiter, Firma und Datum vorbelegt, Projekt und Anlage im Formular auszufüllen. */
@@ -384,17 +441,17 @@ function newPlan() {
   ].join('\n');
 }
 
-$('btn-example').addEventListener('click', async () => {
-  if (await confirmReplace()) setSource(example);
-});
-$('btn-new').addEventListener('click', async () => {
-  if (!(await confirmReplace())) return;
-  setSource(newPlan());
+function newFromTemplate() {
+  createPlan(newPlan(), 'Neuer Plan angelegt');
   setPane('edit');
   setView('form');
   formView.showProjectData();
-});
+}
+const newExample = () => createPlan(example, 'Beispiel als neuer Plan angelegt');
+$('btn-example').addEventListener('click', newExample);
+$('btn-new').addEventListener('click', newFromTemplate);
 $('btn-save').addEventListener('click', saveFile);
+$('btn-share').addEventListener('click', () => sharePlan(currentId));
 // Bei mehreren Planblättern je Blatt eine Datei: plan.svg, plan-2.svg … (wie im CLI)
 $('btn-svg').addEventListener('click', () =>
   last?.planSheets.forEach((svg, i) => download(`${fileBase()}${i ? `-${i + 1}` : ''}.svg`, svg, 'image/svg+xml')),
@@ -427,19 +484,10 @@ $('pv-print').addEventListener('click', () => window.print());
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && previewOpen()) closePreview();
 });
-// Vor dem Dateidialog nachfragen, sonst wäre die Datei schon gewählt
-$('file-open').parentElement!.addEventListener('click', async (ev) => {
-  if (ev.target === $('file-open') || !unsaved()) return;
-  ev.preventDefault();
-  if (await confirmReplace()) {
-    markSaved(); // nicht erneut fragen
-    $('file-open').click();
-  }
-});
 $<HTMLInputElement>('file-open').addEventListener('change', async (ev) => {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (file) setSource(await file.text());
+  if (file) createPlan(await file.text(), `„${file.name}“ als neuer Plan geöffnet`);
   input.value = '';
 });
 
@@ -496,13 +544,101 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
-source.value = committed = load() ?? example;
-if (load(SAVED_KEY) === null && source.value === example) markSaved();
-updateHistoryButtons();
+// --- Liste der Pläne im Gerät -------------------------------------------------------------
+const plansDlg = $<HTMLDialogElement>('dlg-plans');
+const when = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+
+function renderPlanList() {
+  $('plan-list').innerHTML = store
+    .list()
+    .map(
+      (p) =>
+        `<li data-id="${esc(p.id)}"${p.id === currentId ? ' class="current"' : ''}>` +
+        `<button type="button" data-act="open" class="pl-main"><strong>${esc(p.name)}</strong>` +
+        `${p.site ? `<span>${esc(p.site)}</span>` : ''}<small>${p.id === currentId ? 'geöffnet · ' : ''}geändert ${when.format(p.updated)}</small></button>` +
+        `<button type="button" data-act="share">Teilen</button>` +
+        `<button type="button" data-act="del" class="icon" title="Löschen" aria-label="${esc(p.name)} löschen">✕</button></li>`,
+    )
+    .join('');
+}
+
+function showPlans() {
+  store.update(currentId, source.value);
+  renderPlanList();
+  setMenu(false);
+  plansDlg.showModal();
+}
+
+$('btn-plans').addEventListener('click', showPlans);
+$('pl-close').addEventListener('click', () => plansDlg.close());
+// Tippen neben den Dialog schließt ihn
+plansDlg.addEventListener('click', (ev) => {
+  if (ev.target === plansDlg) plansDlg.close();
+});
+$('pl-new').addEventListener('click', () => {
+  plansDlg.close();
+  newFromTemplate();
+});
+$('pl-example').addEventListener('click', () => {
+  plansDlg.close();
+  newExample();
+});
+$('pl-open').addEventListener('click', () => {
+  plansDlg.close();
+  $('file-open').click();
+});
+$('plan-list').addEventListener('click', async (ev) => {
+  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+  const id = btn?.closest<HTMLElement>('li')?.dataset.id;
+  if (!btn || !id) return;
+  const act = btn.dataset.act;
+  if (act === 'open') {
+    plansDlg.close();
+    if (id !== currentId) openPlan(id);
+    setPane('edit');
+  } else if (act === 'share') sharePlan(id);
+  else if (act === 'del') {
+    const name = store.meta(id)?.name ?? 'Plan';
+    const ok = await confirmDialog(
+      `„${name}“ löschen?`,
+      'Der Plan wird aus diesem Gerät entfernt und lässt sich nicht wiederherstellen. Wenn du ihn noch brauchst, vorher teilen oder speichern.',
+      'Löschen',
+    );
+    if (!ok) return;
+    store.remove(id);
+    if (id === currentId) {
+      currentId = '';
+      openPlan(store.current() ?? store.create(newPlan()));
+    }
+    updatePlanSwitch();
+    renderPlanList();
+    toast(`„${name}“ gelöscht`, false);
+  }
+});
+
+// --- Von anderen Apps geteilte Datei empfangen ---------------------------------------------
+// Als installierte App erscheint stromplan im Teilen-Menü von Android. Der Service Worker legt
+// die Datei ab und leitet auf ?geteilt weiter; hier wird sie als neuer Plan geöffnet.
+async function importShared() {
+  if (!new URLSearchParams(location.search).has('geteilt')) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const cache = await caches.open('geteilt-stromplan');
+    const res = await cache.match('geteilt');
+    if (!res) return;
+    await cache.delete('geteilt');
+    const { name, text } = (await res.json()) as { name: string; text: string };
+    if (text.trim()) createPlan(text, `„${name}“ als neuer Plan geöffnet`);
+  } catch {
+    toast('Die geteilte Datei konnte nicht geöffnet werden', false);
+  }
+}
+
 document.body.dataset.view = '';
 setView(view);
 setPane('edit');
-update();
+openPlan(store.current() ?? store.create(example));
+importShared();
 
 // --- Offline-Betrieb ---------------------------------------------------------------------
 // Der Service Worker (sw.js, beim Build erzeugt) speichert die App im Gerät. Der Plan selbst

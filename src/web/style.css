@@ -1100,3 +1100,106 @@ button.link {
     font-size: 15px;
   }
 }
+
+/* --- Pläne im Gerät ------------------------------------------------------------------ */
+.plan-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 340px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.plan-switch .pn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-switch .pn-count {
+  color: var(--muted);
+  font-weight: normal;
+}
+button.danger {
+  background: var(--fehler);
+  border-color: var(--fehler);
+  color: #fff;
+}
+.plans-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  padding: 14px 16px;
+}
+.plans-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.plans-head h2 {
+  margin: 0;
+}
+.plans-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.plan-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.plan-list li.current .pl-main {
+  border-color: var(--accent);
+  background: #eef3fb;
+}
+.plan-list .pl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  border-color: transparent;
+}
+.plan-list .pl-main > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-list .pl-main span {
+  font-size: 13px;
+}
+.plan-list .pl-main small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.plans-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .plan-switch {
+    flex: 1;
+    max-width: none;
+  }
+  .toolbar h1 {
+    font-size: 16px;
+  }
+  .toolbar .spacer {
+    display: none;
+  }
+}

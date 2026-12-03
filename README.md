@@ -22,9 +22,20 @@ Anlage, Verteiler oder Bearbeiter fehlen, ist der Bereich aufgeklappt und die le
 markiert. Ein Klick aufs Schriftfeld im Plan springt ebenfalls dorthin. Bearbeiter und Firma
 merkt sich der Browser (nur lokal) und trägt sie bei „Neu“ zusammen mit dem heutigen Datum ein.
 
-„Neu“, „Beispiel laden“ und „Öffnen…“ fragen nach, wenn der aktuelle Plan seit dem letzten
-Speichern geändert wurde. „Text kopieren“, SVG-Export und die Druckansicht nur des Plans
-stehen im Menü „Exportieren“.
+**Mehrere Pläne im Gerät:** Jeder Plan wird beim Tippen automatisch im Browser gespeichert.
+Der Knopf mit dem Plannamen oben öffnet die Liste „Pläne im Gerät“: dort wechselt man zwischen
+Plänen, teilt oder löscht sie (mit Rückfrage). „Neu“, „Beispiel laden“ und „Öffnen…“ legen
+immer einen **neuen** Plan an, ersetzen also nichts; eine schon vorhandene gleiche Datei wird
+nur geöffnet. Der Name in der Liste ergibt sich aus Projekt und Verteiler.
+
+**Teilen** gibt den Plan als `.strom`-Datei über das Teilen-Menü des Geräts weiter (WhatsApp,
+Mail, Drive …). Chrome auf Android lässt nur bekannte Endungen zu, daher heißt die Datei dort
+`….strom.txt`; „Öffnen…“ liest sie genauso. Ohne Teilen-Funktion (z. B. Firefox am PC) wird
+die Datei heruntergeladen. Umgekehrt erscheint die **installierte** App im Teilen-Menü von
+Android: Eine dorthin geteilte `.strom`-Datei öffnet sich als neuer Plan.
+
+„Speichern“ lädt die `.strom`-Datei herunter. „Text kopieren“, SVG-Export und die Druckansicht
+nur des Plans stehen im Menü „Exportieren“.
 
 **Text**: Dieselbe Beschreibung als Text (Syntax siehe unten), praktisch zum schnellen
 Tippen, Kopieren und Versionieren.
@@ -225,8 +236,9 @@ Auf schmalen Bildschirmen (Handy, Tablet hochkant) schaltet die Leiste unten zwi
 Kopfleiste stecken hinter „☰ Menü“. Antippen des Plans vergrößert ihn, mit dem Finger verschieben.
 Auf dem Tablet quer bleibt die Ansicht wie am PC nebeneinander.
 
-Achtung: Der Plan im Browser ist nur eine Arbeitskopie. Wichtige Pläne mit „Speichern“ als
-`.strom`-Datei sichern.
+Achtung: Die Pläne liegen nur im Browser dieses Geräts. Löscht man die Browserdaten oder die
+App, sind sie weg. Wichtige Pläne deshalb teilen (z. B. nach Drive) oder mit „Speichern“ sichern.
+Ein älterer Stand mit nur einem Speicherplatz wird beim ersten Start in die Liste übernommen.
 
 ### Auf dem eigenen Server bereitstellen
 
