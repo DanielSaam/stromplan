@@ -33,6 +33,22 @@ export class Svg {
   }
 }
 
+/**
+ * Geschätzte Breite eines Textes in Arial/Helvetica (in px), ohne Messung im Browser.
+ * Eher großzügig, damit Abstände im Zweifel reichen.
+ */
+export function textWidth(text: string, size: number, bold = false): number {
+  let em = 0;
+  for (const ch of text) {
+    if (/[ .,:;'!|il]/.test(ch)) em += 0.28;
+    else if (/[-ftjrI()\/]/.test(ch)) em += 0.34;
+    else if (/[mwMW]/.test(ch)) em += 0.89;
+    else if (/[A-ZÄÖÜ]/.test(ch)) em += 0.72;
+    else em += 0.56;
+  }
+  return em * size * (bold ? 1.08 : 1);
+}
+
 /** Bricht Text an Wortgrenzen auf höchstens `max` Zeichen je Zeile um; zu lange Wörter werden gekürzt. */
 export function wrap(text: string, max: number, maxLines: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);

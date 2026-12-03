@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ampacity, billOfMaterials, compile, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
 import type { Circuit, Diagnostic, Rcd } from '../src/core/index';
+import { textWidth } from '../src/core/svg';
 
 const messages = (ds: Diagnostic[], severity?: Diagnostic['severity']) =>
   ds.filter((d) => !severity || d.severity === severity).map((d) => d.message);
@@ -214,5 +215,28 @@ describe('Druckblätter', () => {
     const { sheets } = compile('');
     expect(sheets).toHaveLength(3);
     expect(sheets[1]).toContain('Keine Einträge.');
+  });
+});
+
+describe('Plan', () => {
+  /** rechte Kante der ÜSS-Beschriftung und linke Kante der gestrichelten Wirklinie des ersten RCD */
+  function edges(text: string) {
+    const { svg } = compile(text);
+    const label = svg.match(/<text stroke="none" x="([\d.]+)"[^>]*>ÜSS Typ 2</)!;
+    const trip = svg.match(/<polyline points="[\d.]+,[\d.]+ ([\d.]+),[^"]*" fill="none" stroke-dasharray/)!;
+    return { labelRight: Number(label[1]) + textWidth('ÜSS Typ 2', 9), tripLeft: Number(trip[1]) };
+  }
+
+  it('ÜSS-Beschriftung überlappt bei wenigen Kreisen nicht den RCD daneben', () => {
+    const { labelRight, tripLeft } = edges(HEAD + 'rcd 40A 30mA typ A:\n  ls B16 L1 "Steckdosen" NYM-J 3x2,5\n');
+    expect(labelRight).toBeLessThan(tripLeft);
+  });
+
+  it('lässt das Raster bei RCDs mit vielen Kreisen unverändert', () => {
+    let text = HEAD + 'rcd 40A 30mA typ A:\n';
+    for (let i = 1; i <= 4; i++) text += `  ls B16 L1 "Kreis ${i}" NYM-J 3x2,5\n`;
+    const { svg } = compile(text);
+    // Kreise liegen weiter im 76er-Raster direkt neben dem ÜSS (x = 180, 256, …)
+    expect(svg).toContain('<line x1="256" y1="310" x2="484" y2="310" stroke-width="2.5"/>');
   });
 });

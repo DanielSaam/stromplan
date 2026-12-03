@@ -12,8 +12,8 @@
 <line x1="170" y1="281" x2="190" y2="281"/>
 <line x1="174" y1="285" x2="186" y2="285"/>
 <line x1="178" y1="289" x2="182" y2="289"/>
-<text stroke="none" x="194" y="232" font-size="10" font-weight="bold">-F1</text>
-<text stroke="none" x="194" y="244" font-size="9">ÜSS Typ 2</text>
+<text stroke="none" x="196" y="232" font-size="10" font-weight="bold">-F1</text>
+<text stroke="none" x="196" y="244" font-size="9">ÜSS Typ 2</text>
 <line x1="370" y1="180" x2="370" y2="215"/>
 <line x1="370" y1="215" x2="370" y2="226"/>
 <line x1="370" y1="254" x2="358" y2="228"/>
@@ -21,9 +21,9 @@
 <ellipse cx="370" cy="274" rx="10" ry="4" fill="none"/>
 <polyline points="360,274 350,274 350,240 364,240" fill="none" stroke-dasharray="3 2"/>
 <line x1="370" y1="265" x2="370" y2="285"/>
-<text stroke="none" x="384" y="232" font-size="10" font-weight="bold">-F2</text>
-<text stroke="none" x="384" y="244" font-size="9">40A 30mA</text>
-<text stroke="none" x="384" y="255" font-size="9">Typ A 4p</text>
+<text stroke="none" x="386" y="232" font-size="10" font-weight="bold">-F2</text>
+<text stroke="none" x="386" y="244" font-size="9">40A 30mA</text>
+<text stroke="none" x="386" y="255" font-size="9">Typ A 4p</text>
 <line x1="370" y1="285" x2="370" y2="310"/>
 <line x1="256" y1="310" x2="484" y2="310" stroke-width="2.5"/>
 <line x1="256" y1="310" x2="256" y2="345"/>
@@ -79,9 +79,9 @@
 <ellipse cx="674" cy="274" rx="10" ry="4" fill="none"/>
 <polyline points="664,274 654,274 654,240 668,240" fill="none" stroke-dasharray="3 2"/>
 <line x1="674" y1="265" x2="674" y2="285"/>
-<text stroke="none" x="688" y="232" font-size="10" font-weight="bold">-F7</text>
-<text stroke="none" x="688" y="244" font-size="9">40A 30mA</text>
-<text stroke="none" x="688" y="255" font-size="9">Typ A 4p</text>
+<text stroke="none" x="690" y="232" font-size="10" font-weight="bold">-F7</text>
+<text stroke="none" x="690" y="244" font-size="9">40A 30mA</text>
+<text stroke="none" x="690" y="255" font-size="9">Typ A 4p</text>
 <line x1="674" y1="285" x2="674" y2="310"/>
 <line x1="560" y1="310" x2="788" y2="310" stroke-width="2.5"/>
 <line x1="560" y1="310" x2="560" y2="345"/>

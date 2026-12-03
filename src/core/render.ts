@@ -6,7 +6,7 @@
 import { formatNumber, formatRcdType } from './model';
 import type { Circuit, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
-import { sheet, Svg, SHEET_MARGIN, SHEET_RATIO, TITLE_GAP, TITLE_H, titleTop as sheetTitleTop, wrap } from './svg';
+import { sheet, Svg, SHEET_MARGIN, SHEET_RATIO, TITLE_GAP, TITLE_H, textWidth, titleTop as sheetTitleTop, wrap } from './svg';
 import type { SheetInfo } from './svg';
 
 const COL = 76;
@@ -22,6 +22,12 @@ const Y_L2 = 370;
 const Y_TAB = 455;
 const ROW_H = 20;
 const NAME_H = 150;
+/** Abstand der Beschriftung rechts neben RCD/ÜSS zu ihrer Abgangsleitung */
+const LABEL_DX = 16;
+/** Mindestabstand zwischen dieser Beschriftung und dem nächsten Symbol bzw. der nächsten Leitung */
+const LABEL_GAP = 8;
+/** Wie weit die Symbole auf Höhe von RCD/ÜSS links über ihre Abgangsleitung hinausragen */
+const LEFT_REACH = { rcd: 22, spd: 12, circuit: 0 } as const;
 const ROWS = ['BMK', 'Schutzorgan', 'RCD / Typ', 'Phase', 'Leitung', 'Querschnitt', 'Länge', 'Leistung'] as const;
 
 // --- Symbole (IEC 60617, einpolig) ----------------------------------------------
@@ -107,10 +113,19 @@ function drawCircuit(s: Svg, c: Circuit, x: number, fromY: number) {
   s.text(x + 6, Y_L2 + 4, c.bmk, { size: 9 });
 }
 
-function drawRcdLabel(s: Svg, r: Rcd, x: number) {
-  s.text(x + 14, Y_L1 - 8, r.bmk, { size: 10, bold: true });
-  s.text(x + 14, Y_L1 + 4, `${formatNumber(r.ratedCurrent)}A ${formatNumber(r.residualCurrent)}mA`, { size: 9 });
-  s.text(x + 14, Y_L1 + 15, `${formatRcdType(r.rcdType)} ${r.poles}p${r.phase ? ' ' + r.phase : ''}`, { size: 9 });
+/** Beschriftung rechts neben RCD/ÜSS (BMK fett, darunter zwei Zeilen); gibt die rechte Kante zurück. */
+function drawSideLabel(s: Svg, x: number, bmk: string, lines: string[]): number {
+  const left = x + LABEL_DX;
+  s.text(left, Y_L1 - 8, bmk, { size: 10, bold: true });
+  lines.forEach((l, i) => s.text(left, Y_L1 + 4 + i * 11, l, { size: 9 }));
+  return left + Math.max(textWidth(bmk, 10, true), ...lines.map((l) => textWidth(l, 9)));
+}
+
+function rcdLabelLines(r: Rcd): string[] {
+  return [
+    `${formatNumber(r.ratedCurrent)}A ${formatNumber(r.residualCurrent)}mA`,
+    `${formatRcdType(r.rcdType)} ${r.poles}p${r.phase ? ' ' + r.phase : ''}`,
+  ];
 }
 
 export interface RenderOptions {
@@ -125,20 +140,30 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   const columns: Column[] = [];
   const drops: number[] = [];
   let col = 0;
-  const colX = () => FIRST_X + COL * col;
+  // Zusätzlicher Abstand, wo eine Beschriftung neben RCD/ÜSS sonst in die nächste Gruppe ragen würde.
+  // Bei vielen Kreisen sitzt der RCD mittig über seinen Kreisen und hat genug Platz, dann bleibt es 0.
+  let extra = 0;
+  let labelRight = -Infinity;
+  const colX = () => FIRST_X + COL * col + extra;
 
   for (const g of plan.groups) {
+    // Abgangsleitung der Gruppe relativ zu colX() und wie weit sie nach links ragt
+    const n = g.kind === 'rcd' ? Math.max(1, g.children.length) : 1;
+    const dropOffset = (COL * (n - 1)) / 2;
+    const reach = LEFT_REACH[g.kind === 'rcd' || g.kind === 'spd' ? g.kind : 'circuit'];
+    const overlap = labelRight + LABEL_GAP - (colX() + dropOffset - reach);
+    if (overlap > 0) extra += Math.ceil(overlap);
+    labelRight = -Infinity;
+
     if (g.kind === 'spd') {
       const x = colX();
       col++;
       drops.push(x);
       s.line(x, Y_BUS, x, Y_L1 - 25);
       spdSymbol(s, x, Y_L1);
-      s.text(x + 14, Y_L1 - 8, g.bmk, { size: 10, bold: true });
-      s.text(x + 14, Y_L1 + 4, `ÜSS Typ ${g.spdType}`, { size: 9 });
+      labelRight = drawSideLabel(s, x, g.bmk, [`ÜSS Typ ${g.spdType}`]);
       columns.push({ x, name: 'Überspannungsschutz', cells: { BMK: g.bmk, Schutzorgan: 'ÜSS', 'RCD / Typ': `Typ ${g.spdType}` } });
     } else if (g.kind === 'rcd') {
-      const n = Math.max(1, g.children.length);
       const first = colX();
       const last = first + COL * (n - 1);
       const x = (first + last) / 2;
@@ -146,7 +171,7 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
       s.line(x, Y_BUS, x, Y_L1 - 25);
       contact(s, x, Y_L1, 'rcd');
       residualTrip(s, x, Y_L1);
-      drawRcdLabel(s, g, x);
+      labelRight = drawSideLabel(s, x, g.bmk, rcdLabelLines(g));
       s.line(x, Y_L1 + 45, x, Y_SUB);
       if (g.children.length) {
         s.line(first, Y_SUB, last, Y_SUB, ' stroke-width="2.5"');
@@ -169,8 +194,8 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   }
 
   // Rechte Kante des Spaltenrasters und des gesamten Inhalts (inkl. Beschriftung neben RCD/ÜSS)
-  const tableRight = FIRST_X + COL * Math.max(col, 1) - COL / 2;
-  const contentRight = Math.max(tableRight, ...drops.map((x) => x + 90), FEED_X + 150);
+  const tableRight = FIRST_X + COL * Math.max(col, 1) - COL / 2 + extra;
+  const contentRight = Math.max(tableRight, labelRight, ...drops.map((x) => x + 90), FEED_X + 150);
   const tableBottom = Y_TAB + ROWS.length * ROW_H + NAME_H;
 
   // Einspeisung
@@ -204,7 +229,12 @@ export function render(plan: Plan, opts: RenderOptions = {}): string {
   s.line(tableLeft, tableBottom, tableRight, tableBottom);
   s.line(tableLeft, Y_TAB, tableLeft, tableBottom);
   s.line(firstColLeft, Y_TAB, firstColLeft, tableBottom);
-  for (const c of columns) s.line(c.x + COL / 2, Y_TAB, c.x + COL / 2, tableBottom);
+  // Spaltengrenzen mittig zwischen den Abgängen; wo zusätzlicher Abstand eingefügt wurde, werden beide Zellen breiter
+  columns.forEach((c, i) => {
+    const next = columns[i + 1];
+    const xr = next ? (c.x + next.x) / 2 : c.x + COL / 2;
+    s.line(xr, Y_TAB, xr, tableBottom);
+  });
   s.raw('</g>');
   ROWS.forEach((r, i) => s.text(tableLeft + 6, Y_TAB + i * ROW_H + 14, r, { size: 10, bold: true }));
   s.text(tableLeft + 6, Y_TAB + ROWS.length * ROW_H + 16, 'Stromkreis', { size: 10, bold: true });
