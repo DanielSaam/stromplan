@@ -53,28 +53,117 @@ export interface BomRow {
   te: number;
 }
 
+/** Ein Reiheneinbaugerät in Einbaureihenfolge (Hauptschalter, ÜSS, RCD mit seinen Kreisen, …). */
+export interface Device {
+  bmk: string;
+  /** Text für die Stückliste, z.B. „LS B16 1-polig“ */
+  description: string;
+  /** Teilungseinheiten (Richtwert), daraus ergibt sich die Breite (1 TE = 17,5 mm) */
+  te: number;
+  /** Beschriftung auf dem Streifen: Stromkreisname oder Gerätebezeichnung */
+  label: string;
+  /** Kurzangabe neben dem BMK, z.B. „B16“ oder „30 mA“ */
+  rating: string;
+  /** BMK des RCD, zu dessen Gruppe das Gerät gehört (auch der RCD selbst) */
+  group?: string;
+}
+
+/** Breite einer Teilungseinheit in mm (DIN 43880). */
+export const TE_MM = 17.5;
+
+/** Alle Reiheneinbaugeräte in Planreihenfolge mit Richtwerten für die Breite in TE. */
+export function devices(plan: Plan): Device[] {
+  const out: Device[] = [];
+  const ms = plan.mainSwitch;
+  if (ms) {
+    out.push({
+      bmk: ms.bmk,
+      description: `Hauptschalter ${formatNumber(ms.ratedCurrent)} A ${ms.poles}-polig`,
+      te: ms.poles,
+      label: 'Hauptschalter',
+      rating: `${formatNumber(ms.ratedCurrent)} A`,
+    });
+  }
+  const circuit = (c: Circuit, group?: string): Device =>
+    c.kind === 'rcbo'
+      ? {
+          bmk: c.bmk,
+          description: `FI/LS ${protectionLabel(c)} ${formatRcdType(c.rcdType!)} ${c.threePhase ? '3+N' : '1+N'}-polig`,
+          te: c.threePhase ? 4 : 2,
+          label: c.name || `FI/LS ${protectionLabel(c)}`,
+          rating: `${c.characteristic}${formatNumber(c.ratedCurrent)}`,
+          group,
+        }
+      : {
+          bmk: c.bmk,
+          description: `LS ${protectionLabel(c)} ${c.threePhase ? 3 : 1}-polig`,
+          te: c.threePhase ? 3 : 1,
+          label: c.name || `LS ${protectionLabel(c)}`,
+          rating: protectionLabel(c),
+          group,
+        };
+  for (const g of plan.groups) {
+    if (g.kind === 'spd') {
+      out.push({ bmk: g.bmk, description: `Überspannungsschutz Typ ${g.spdType}`, te: 4, label: 'Überspannungsschutz', rating: `Typ ${g.spdType}` });
+    } else if (g.kind === 'rcd') {
+      const first = g.children[0]?.bmk;
+      const lastBmk = g.children[g.children.length - 1]?.bmk;
+      out.push({
+        bmk: g.bmk,
+        description: `RCD ${formatNumber(g.ratedCurrent)} A / ${formatNumber(g.residualCurrent)} mA ${formatRcdType(g.rcdType)} ${g.poles}-polig`,
+        te: g.poles,
+        label: first ? `RCD für ${first === lastBmk ? first : `${first} … ${lastBmk}`}` : 'RCD',
+        rating: `${formatNumber(g.residualCurrent)} mA`,
+        group: g.bmk,
+      });
+      for (const c of g.children) out.push(circuit(c, g.bmk));
+    } else out.push(circuit(g));
+  }
+  return out;
+}
+
 /** Stückliste mit Richtwerten für die Breite in Teilungseinheiten (TE). */
 export function billOfMaterials(plan: Plan): BomRow[] {
   const rows = new Map<string, BomRow>();
-  const add = (description: string, te: number) => {
-    const r = rows.get(description);
+  for (const d of devices(plan)) {
+    const r = rows.get(d.description);
     if (r) r.count++;
-    else rows.set(description, { count: 1, description, te });
-  };
-  if (plan.mainSwitch) add(`Hauptschalter ${formatNumber(plan.mainSwitch.ratedCurrent)} A ${plan.mainSwitch.poles}-polig`, plan.mainSwitch.poles);
-  for (const g of plan.groups) {
-    if (g.kind === 'spd') add(`Überspannungsschutz Typ ${g.spdType}`, 4);
-    else if (g.kind === 'rcd') {
-      add(`RCD ${formatNumber(g.ratedCurrent)} A / ${formatNumber(g.residualCurrent)} mA ${formatRcdType(g.rcdType)} ${g.poles}-polig`, g.poles);
-      for (const c of g.children) addCircuit(c);
-    } else addCircuit(g);
-  }
-  function addCircuit(c: Circuit) {
-    if (c.kind === 'rcbo') {
-      add(`FI/LS ${protectionLabel(c)} ${formatRcdType(c.rcdType!)} ${c.threePhase ? '3+N' : '1+N'}-polig`, c.threePhase ? 4 : 2);
-    } else add(`LS ${protectionLabel(c)} ${c.threePhase ? 3 : 1}-polig`, c.threePhase ? 3 : 1);
+    else rows.set(d.description, { count: 1, description: d.description, te: d.te });
   }
   return [...rows.values()];
+}
+
+/** Geräte einer Hutschiene (Reihe) im Verteiler. */
+export interface Rail {
+  devices: Device[];
+  /** belegte TE */
+  te: number;
+}
+
+/**
+ * Verteilt die Geräte auf Hutschienen mit `tePerRail` TE (Annahme: 12 TE je Reihe).
+ * Eine RCD-Gruppe (RCD mit seinen Kreisen) beginnt eine neue Reihe, wenn sie in der laufenden
+ * keinen Platz mehr hat; nur eine Gruppe, die breiter als eine ganze Reihe ist, wird geteilt.
+ */
+export function railLayout(plan: Plan, tePerRail = 12): Rail[] {
+  const list = devices(plan);
+  const rails: Rail[] = [];
+  let cur: Rail = { devices: [], te: 0 };
+  const flush = () => {
+    if (cur.devices.length) rails.push(cur);
+    cur = { devices: [], te: 0 };
+  };
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i];
+    // Breite des Blocks, der zusammenbleiben soll: ganze RCD-Gruppe ab ihrem RCD, sonst das Gerät
+    let blockTe = d.te;
+    if (d.group === d.bmk) for (let j = i + 1; j < list.length && list[j].group === d.bmk; j++) blockTe += list[j].te;
+    if (cur.te + (blockTe <= tePerRail ? blockTe : d.te) > tePerRail) flush();
+    cur.devices.push(d);
+    cur.te += d.te;
+  }
+  flush();
+  return rails;
 }
 
 /** Summe der Teilungseinheiten und Anzahl benötigter Reihen bei 12 TE je Reihe. */

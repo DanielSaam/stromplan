@@ -10,7 +10,9 @@ export { check, ampacity, voltageDrop, phaseLoads, MAX_UNBALANCE, MAX_VOLTAGE_DR
 export { render, renderPlan, paginatePlan } from './render';
 export type { PlanPart } from './render';
 export { renderSheets } from './sheets';
-export { circuitList, billOfMaterials, spaceRequirement } from './lists';
+export { UNITS_PER_MM, PRINT_HEIGHT_MM } from './svg';
+export { circuitList, billOfMaterials, spaceRequirement, devices, railLayout, TE_MM } from './lists';
+export type { Device, Rail } from './lists';
 export * from './serialize';
 export * from './edit';
 

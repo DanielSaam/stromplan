@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ampacity, billOfMaterials, compile, DEFAULT_COLUMNS_PER_SHEET, paginatePlan, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
+import { ampacity, billOfMaterials, compile, devices, railLayout, TE_MM, UNITS_PER_MM, DEFAULT_COLUMNS_PER_SHEET, paginatePlan, parse, phaseLoads, spaceRequirement, voltageDrop } from '../src/core/index';
 import type { Circuit, Diagnostic, Rcd } from '../src/core/index';
 import { textWidth } from '../src/core/svg';
+import { fitLines } from '../src/core/sheets';
 
 const messages = (ds: Diagnostic[], severity?: Diagnostic['severity']) =>
   ds.filter((d) => !severity || d.severity === severity).map((d) => d.message);
@@ -182,17 +183,19 @@ describe('Listen', () => {
 describe('Druckblätter', () => {
   const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
 
-  it('erzeugt Plan, Stromkreisliste und Stückliste mit Blattnummern', () => {
+  it('erzeugt Plan, Stromkreisliste, Stückliste und Beschriftung mit Blattnummern', () => {
     const { sheets, svg } = compile(src, { date: '01.01.2027' });
-    expect(sheets).toHaveLength(3);
+    expect(sheets).toHaveLength(4);
     expect(sheets[0]).toBe(svg);
-    expect(sheets[0]).toContain('1 von 3');
+    expect(sheets[0]).toContain('1 von 4');
     expect(sheets[1]).toContain('Stromkreisliste');
-    expect(sheets[1]).toContain('2 von 3');
+    expect(sheets[1]).toContain('2 von 4');
     expect(sheets[1]).toContain('Wallbox Garage');
     expect(sheets[1]).toContain('Phasenbelastung');
     expect(sheets[2]).toContain('Stückliste');
-    expect(sheets[2]).toContain('3 von 3');
+    expect(sheets[2]).toContain('3 von 4');
+    expect(sheets[3]).toContain('>Beschriftungsstreifen<');
+    expect(sheets[3]).toContain('4 von 4');
     expect(sheets[2]).toContain('Platzbedarf: 35 TE');
     for (const s of sheets) expect(s).toContain('UV Erdgeschoss');
   });
@@ -213,8 +216,9 @@ describe('Druckblätter', () => {
 
   it('liefert auch für einen leeren Plan druckbare Blätter', () => {
     const { sheets } = compile('');
-    expect(sheets).toHaveLength(3);
+    expect(sheets).toHaveLength(4);
     expect(sheets[1]).toContain('Keine Einträge.');
+    expect(sheets[3]).toContain('Keine Einträge.');
   });
 });
 
@@ -260,7 +264,7 @@ describe('Planblätter', () => {
     const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
     const { planSheets, sheets } = compile(src);
     expect(planSheets).toHaveLength(1);
-    expect(sheets).toHaveLength(3);
+    expect(sheets).toHaveLength(4);
   });
 
   it('verteilt 48 Stromkreise an RCD-Grenzen auf mehrere Blätter gleicher Größe', () => {
@@ -315,5 +319,68 @@ describe('Planblätter', () => {
     expect(messages(parse('kreise je blatt 0').diagnostics, 'fehler')).toHaveLength(1);
     expect(parse('kreise pro blatt 20').plan.columnsPerSheet).toBe(20);
     expect(messages(parse('kreise pro blatt 20').diagnostics, 'hinweis')[0]).toMatch(/verkleinert/);
+  });
+});
+
+describe('Beschriftungsstreifen', () => {
+  const src = readFileSync(new URL('../beispiele/einfamilienhaus.strom', import.meta.url), 'utf8');
+
+  it('Geräte in Einbaureihenfolge mit Breite und Beschriftung', () => {
+    const { plan } = parse(src);
+    const ds = devices(plan);
+    expect(ds.map((d) => `${d.bmk}:${d.te}`).slice(0, 4)).toEqual(['-Q1:3', '-F1:4', '-F2:4', '-F3:1']);
+    expect(ds.find((d) => d.bmk === '-F5')).toMatchObject({ te: 3, label: 'Herd', rating: 'B16', group: '-F2' });
+    expect(ds.find((d) => d.bmk === '-F2')!.label).toBe('RCD für -F3 … -F6');
+    expect(ds.find((d) => d.bmk === '-F15')).toMatchObject({ te: 4, label: 'Wallbox Garage' });
+    // Summe wie Platzbedarf der Stückliste
+    expect(ds.reduce((s, d) => s + d.te, 0)).toBe(spaceRequirement(plan).te);
+  });
+
+  it('RCD-Gruppen bleiben auf einer Hutschiene', () => {
+    const { plan } = parse(src);
+    const rails = railLayout(plan);
+    expect(rails.map((r) => r.devices.map((d) => d.bmk).join(' '))).toEqual([
+      '-Q1 -F1',
+      '-F2 -F3 -F4 -F5 -F6',
+      '-F7 -F8 -F9 -F10 -F11 -F12 -F13',
+      '-F14 -F15',
+    ]);
+    for (const r of rails) expect(r.te).toBeLessThanOrEqual(12);
+  });
+
+  it('teilt nur eine RCD-Gruppe, die breiter als eine Hutschiene ist', () => {
+    let text = 'rcd 40A 30mA typ A 4p:\n';
+    for (let i = 0; i < 10; i++) text += '  ls B16 L1\n';
+    const rails = railLayout(parse(text).plan);
+    expect(rails.map((r) => r.te)).toEqual([12, 2]);
+  });
+
+  it('ist maßhaltig: Blatt in mm, Feldbreite = TE × 17,5 mm', () => {
+    const { sheets } = compile(src);
+    const svg = sheets[3];
+    expect(svg).toMatch(/<svg[^>]* width="274mm" height="188mm" viewBox="0 0 1319 905"/);
+    // Hutschiene 12 TE = 210 mm
+    expect(svg).toContain(`width="${Math.round(12 * TE_MM * UNITS_PER_MM * 100) / 100}"`);
+    // Trennlinie nach -Q1 (3 TE) bei 52,5 mm vom linken Rand des Streifens
+    const x = Math.round(3 * TE_MM * UNITS_PER_MM * 100) / 100 + 40;
+    expect(svg).toContain(`x1="${x}"`);
+    expect(svg).toContain('>Küche<');
+    expect(svg).toContain('Kontrollmaß');
+    // die übrigen Blätter behalten ihre Pixelgröße
+    expect(sheets[1]).toMatch(/<svg[^>]* width="1319" height="905"/);
+  });
+
+  it('bricht Namen auf die Feldbreite um und kürzt zu lange Texte', () => {
+    const max = 15.9 * UNITS_PER_MM;
+    const size = 2.1 * UNITS_PER_MM;
+    const lines = fitLines('Küche Arbeitsfläche links', max, size, 3);
+    expect(lines).toEqual(['Küche', 'Arbeitsfläche', 'links']);
+    const long = fitLines('Außensteckdosen Terrasse und Gartenhaus hinten', max, size, 3);
+    expect(long).toHaveLength(3);
+    expect(long[2].endsWith('…')).toBe(true);
+    for (const l of [...lines, ...long]) expect(textWidth(l, size)).toBeLessThanOrEqual(max);
+    const word = fitLines('Unterverteilungszuleitung', max, size, 3);
+    expect(word.length).toBeGreaterThan(1);
+    expect(word[0].endsWith('-')).toBe(true);
   });
 });

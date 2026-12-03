@@ -1,12 +1,13 @@
-// Druckblätter: Plan, Stromkreisliste und Stückliste als SVG-Blätter (A4 quer) mit gemeinsamem
+// Druckblätter: Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen als SVG-Blätter (A4 quer) mit gemeinsamem
 // Rahmen, Schriftfeld und fortlaufender Blattnummer. Lange Listen laufen auf Folgeblätter weiter.
 
 import { MAX_UNBALANCE, phaseLoads } from './checks';
-import { billOfMaterials, circuitList, spaceRequirement } from './lists';
+import { billOfMaterials, circuitList, railLayout, spaceRequirement, TE_MM } from './lists';
+import type { Rail } from './lists';
 import { formatNumber } from './model';
 import type { Plan } from './model';
 import { paginatePlan, renderPlan } from './render';
-import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, TITLE_GAP, titleTop, wrap } from './svg';
+import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, textWidth, TITLE_GAP, titleTop, UNITS_PER_MM, wrap } from './svg';
 
 export interface SheetOptions {
   /** Datum im Schriftfeld, falls im Plan keins angegeben ist */
@@ -230,15 +231,148 @@ function bomPages(plan: Plan): Svg[] {
   return paginate(table, after);
 }
 
+// --- Beschriftungsstreifen ------------------------------------------------------------
+// Maßhaltig: Das Blatt hat seine Größe in mm, 1 mm = UNITS_PER_MM Einheiten. Jedes Feld ist so breit
+// wie das Gerät (TE × 17,5 mm), jede Reihe so lang wie eine Hutschiene (12 TE = 210 mm).
+
+/** Annahmen für die Streifen; im Blatt als Hinweis abgedruckt. */
+export const STRIP = {
+  /** TE je Hutschiene */
+  tePerRail: 12,
+  /** Höhe des Streifens in mm (Annahme, typisches Beschriftungsfeld 9–15 mm) */
+  heightMm: 12,
+  /** Schriftgröße BMK und Kurzangabe in mm (2,8 mm ≈ 8 pt) */
+  bmkMm: 2.8,
+  ratingMm: 2.2,
+  /** Schriftgröße Stromkreisname in mm (2,1 mm ≈ 6 pt), höchstens 3 Zeilen */
+  nameMm: 2.1,
+  nameLines: 3,
+} as const;
+
+const mm = (v: number) => Math.round(v * UNITS_PER_MM * 100) / 100;
+
 /**
- * Alle Druckblätter: zuerst die Planblätter, danach Stromkreisliste und Stückliste (bei Bedarf mit Folgeblättern).
+ * Bricht Text so um, dass jede Zeile höchstens `max` breit ist (geschätzte Textbreite).
+ * Zu lange Wörter werden mit Trennstrich geteilt, überzählige Zeilen mit „…“ gekürzt.
+ */
+export function fitLines(text: string, max: number, size: number, maxLines: number): string[] {
+  const w = (t: string) => textWidth(t, size);
+  const pieces: string[] = [];
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    let rest = word;
+    while (w(rest) > max) {
+      let n = rest.length - 1;
+      while (n > 1 && w(rest.slice(0, n) + '-') > max) n--;
+      pieces.push(rest.slice(0, n) + '-');
+      rest = rest.slice(n);
+    }
+    pieces.push(rest);
+  }
+  const lines: string[] = [];
+  for (const p of pieces) {
+    const last = lines.length ? lines[lines.length - 1] : undefined;
+    if (last !== undefined && !last.endsWith('-') && w(last + ' ' + p) <= max) lines[lines.length - 1] = last + ' ' + p;
+    else lines.push(p);
+  }
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  let l = kept[maxLines - 1].replace(/-$/, '');
+  while (l.length > 1 && w(l + '…') > max) l = l.slice(0, -1);
+  kept[maxLines - 1] = l.trimEnd() + '…';
+  return kept;
+}
+
+function railBlock(rail: Rail, index: number): Block {
+  const cap = mm(5);
+  const h = mm(STRIP.heightMm);
+  const railW = mm(STRIP.tePerRail * TE_MM);
+  const pad = mm(0.8);
+  return {
+    height: cap + h + mm(6),
+    draw(s, y) {
+      s.text(LEFT, y + cap - mm(1.2), `Hutschiene ${index + 1} · ${rail.te} von ${STRIP.tePerRail} TE belegt`, { size: 10 });
+      const top = y + cap;
+      s.raw('<g stroke-width="0.6">');
+      s.raw(`<rect x="${LEFT}" y="${top}" width="${railW}" height="${h}" fill="none"/>`);
+      let te = 0;
+      for (const d of rail.devices) {
+        te += d.te;
+        if (te < STRIP.tePerRail) s.line(mm(te * TE_MM) + LEFT, top, mm(te * TE_MM) + LEFT, top + h);
+      }
+      s.raw('</g>');
+      // freie Plätze dezent kennzeichnen, damit klar ist, dass der Streifen dort leer bleibt
+      if (rail.te < STRIP.tePerRail) {
+        const x0 = LEFT + mm(rail.te * TE_MM);
+        s.raw(`<rect x="${x0}" y="${top}" width="${railW - (x0 - LEFT)}" height="${h}" fill="#f2f2f2" stroke="none"/>`);
+        s.raw(`<rect x="${x0}" y="${top}" width="${railW - (x0 - LEFT)}" height="${h}" fill="none" stroke-width="0.6"/>`);
+      }
+      let x = LEFT;
+      for (const d of rail.devices) {
+        const w = mm(d.te * TE_MM);
+        const inner = w - 2 * pad;
+        const bmkSize = mm(STRIP.bmkMm);
+        s.text(x + pad, top + mm(3.4), d.bmk, { size: bmkSize, bold: true });
+        const ratingSize = mm(STRIP.ratingMm);
+        if (d.rating && textWidth(d.bmk, bmkSize, true) + mm(1) + textWidth(d.rating, ratingSize) <= inner) {
+          s.text(x + w - pad, top + mm(3.4), d.rating, { size: ratingSize, anchor: 'end' });
+        }
+        const nameSize = mm(STRIP.nameMm);
+        fitLines(d.label, inner, nameSize, STRIP.nameLines).forEach((l, i) =>
+          s.text(x + pad, top + mm(6.2 + i * 2.45), l, { size: nameSize }),
+        );
+        x += w;
+      }
+    },
+  };
+}
+
+/** Kontrollmaß 100 mm mit cm-Teilung, zum Nachmessen nach dem Druck. */
+function scaleBlock(): Block {
+  const len = mm(100);
+  return {
+    height: mm(12),
+    draw(s, y) {
+      const base = y + mm(6);
+      s.raw('<g stroke-width="0.6">');
+      s.line(LEFT, base, LEFT + len, base);
+      for (let i = 0; i <= 10; i++) {
+        const x = LEFT + mm(i * 10);
+        s.line(x, base, x, base - mm(i % 5 === 0 ? 3 : 1.8));
+      }
+      s.raw('</g>');
+      s.text(LEFT, base + mm(4), '0', { size: 9, anchor: 'middle' });
+      s.text(LEFT + len, base + mm(4), '100 mm', { size: 9, anchor: 'middle' });
+      s.text(LEFT + len + mm(8), base, 'Kontrollmaß: muss im Ausdruck genau 100 mm lang sein, ein Feld je TE 17,5 mm.', { size: 10 });
+    },
+  };
+}
+
+function labelPages(plan: Plan): Svg[] {
+  const rails = railLayout(plan, STRIP.tePerRail);
+  const after: Block[] = [
+    gap(mm(2)),
+    scaleBlock(),
+    note(
+      `Drucken in tatsächlicher Größe (Skalierung 100 %, nicht „An Seite anpassen“), dann an den Rahmen ausschneiden. ` +
+        `Annahmen: ${STRIP.tePerRail} TE je Hutschiene, Streifenhöhe ${String(STRIP.heightMm).replace('.', ',')} mm, ` +
+        `Schrift ${String(STRIP.bmkMm).replace('.', ',')} mm (BMK) und ${String(STRIP.nameMm).replace('.', ',')} mm (Name); ` +
+        'eine RCD-Gruppe bleibt auf einer Hutschiene, wenn sie hineinpasst. Breiten sind Richtwerte aus der Stückliste.',
+    ),
+  ];
+  return paginate({ head: gap(0), rows: rails.map(railBlock) }, after);
+}
+
+/**
+ * Alle Druckblätter: zuerst die Planblätter, danach Stromkreisliste, Stückliste (bei Bedarf mit Folgeblättern)
+ * und die Beschriftungsstreifen für die Hutschienen.
  * Jedes Element ist ein vollständiges SVG.
  */
 export function renderAllSheets(plan: Plan, opts: SheetOptions = {}): { plan: string[]; all: string[] } {
   const date = opts.date ?? '';
-  const lists = [
+  const lists: { kind: string; label?: string; physical?: boolean; pages: Svg[] }[] = [
     { kind: 'Stromkreisliste', pages: circuitPages(plan) },
     { kind: 'Stückliste', pages: bomPages(plan) },
+    { kind: 'Beschriftungsstreifen', label: 'Beschriftung', physical: true, pages: labelPages(plan) },
   ];
   const planCount = paginatePlan(plan).length;
   const total = planCount + lists.reduce((n, l) => n + l.pages.length, 0);
@@ -248,14 +382,14 @@ export function renderAllSheets(plan: Plan, opts: SheetOptions = {}): { plan: st
     l.pages.forEach((p, i) => {
       const s = new Svg();
       titleLine(s, l.kind, plan, i + 1, l.pages.length);
-      out.push(sheet(plan, date, { kind: l.kind, number: out.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...p.parts]));
+      out.push(sheet(plan, date, { kind: l.kind, label: l.label, physical: l.physical, number: out.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...p.parts]));
     });
   }
   return { plan: planSheets, all: out };
 }
 
 /**
- * Alle Druckblätter: Planblätter, danach Stromkreisliste und Stückliste (bei Bedarf mit Folgeblättern).
+ * Alle Druckblätter: Planblätter, danach Stromkreisliste, Stückliste (bei Bedarf mit Folgeblättern) und Beschriftungsstreifen.
  * Jedes Element ist ein vollständiges SVG.
  */
 export function renderSheets(plan: Plan, opts: SheetOptions = {}): string[] {

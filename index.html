@@ -18,7 +18,7 @@
       <button id="btn-save" type="button">Speichern (.strom)</button>
       <button id="btn-svg" type="button">SVG</button>
       <button id="btn-preview" type="button">Druckansicht</button>
-      <button id="btn-print" type="button" class="primary">Drucken / PDF</button>
+      <button id="btn-print" type="button" class="primary" title="Alle Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen. Für maßhaltige Streifen im Druckdialog Skalierung 100 % (tatsächliche Größe) wählen.">Drucken / PDF</button>
     </header>
 
     <main>
@@ -112,7 +112,7 @@ dc-erkennung   Wallbox mit 6 mA DC-Erkennung
       </div>
       <div id="print-stage" class="print-stage"></div>
     </div>
-    <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste), je Blatt eine Seite -->
+    <!-- Nur für den Druck: alle Blätter (Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen), je Blatt eine Seite -->
     <div id="print-pages" class="print-pages" aria-hidden="true"></div>
     <div id="toast" class="toast" role="status" hidden><span></span><button type="button">Rückgängig</button></div>
     <script type="module" src="/src/web/main.ts"></script>

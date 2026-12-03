@@ -81,6 +81,13 @@ export const TITLE_GAP = 24;
 /** Kleinste Blattgröße; Listenblätter haben immer diese Größe, damit die Schrift im Ausdruck gleich groß ist wie im Plan. */
 export const SHEET_W = 1319;
 export const SHEET_H = 905;
+/**
+ * Höhe eines Blatts im Ausdruck in mm (CSS `.print-page svg { height: 188mm }`, knapp unter 190 mm gegen
+ * eine Leerseite). Daraus folgt der Maßstab der Listenblätter: SHEET_H Einheiten = 188 mm.
+ */
+export const PRINT_HEIGHT_MM = 188;
+/** Zeicheneinheiten je mm auf Blättern in Mindestgröße (SHEET_W × SHEET_H) */
+export const UNITS_PER_MM = SHEET_H / PRINT_HEIGHT_MM;
 
 /** Blattart und Nummer, erscheint im Schriftfeld und in der Fußzeile. */
 export interface SheetInfo {
@@ -90,6 +97,8 @@ export interface SheetInfo {
   label?: string;
   number?: number;
   total?: number;
+  /** Größe des SVG in mm angeben (maßhaltiger Ausdruck bei 100 %), nur für Blätter in Mindestgröße */
+  physical?: boolean;
 }
 
 /** Oberkante des Schriftfelds bei gegebener Blatthöhe. */
@@ -135,8 +144,10 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
   }
   s.text(SHEET_MARGIN, height - SHEET_MARGIN, `${info.kind} · erstellt mit stromplan`, { size: 8 });
 
+  const mm = (u: number) => `${Math.round((u / UNITS_PER_MM) * 100) / 100}mm`;
+  const size = info.physical ? `width="${mm(width)}" height="${mm(height)}"` : `width="${width}" height="${height}"`;
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 ${width} ${height}" font-family="Arial, Helvetica, sans-serif">`,
     `<rect x="0" y="0" width="${width}" height="${height}" fill="white"/>`,
     `<rect x="8" y="8" width="${width - 16}" height="${height - 16}" fill="none" stroke="black" stroke-width="1"/>`,
     `<g stroke="black" stroke-width="1.5" stroke-linecap="round" fill="black">`,

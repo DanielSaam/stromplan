@@ -66,7 +66,7 @@ Aufbau des Codes:
 | `src/core/checks.ts` | Prüfungen, Strombelastbarkeit, Spannungsfall, Phasenbelastung |
 | `src/core/lists.ts` | Stromkreisliste, Stückliste, Platzbedarf in TE |
 | `src/core/render.ts` | Modell → SVG (einpoliger Übersichtsschaltplan) |
-| `src/core/sheets.ts` | Druckblätter: Plan, Stromkreisliste, Stückliste (A4 quer, Folgeblätter bei langen Listen) |
+| `src/core/sheets.ts` | Druckblätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen (A4 quer, Folgeblätter bei langen Listen) |
 | `src/core/svg.ts` | Gemeinsame SVG-Bausteine: Blatt mit Rahmen, Schriftfeld und Blattnummer |
 | `src/core/serialize.ts` | Modell → Textzeile (Gegenstück zum Parser) |
 | `src/core/edit.ts` | Textänderungen für das Formular: Zeile ersetzen, einfügen, verschieben, löschen |
@@ -180,7 +180,7 @@ Schrift im Ausdruck lesbar bleibt). Sie werden als `einfamilienhaus-2.svg` … m
 Getrennt wird zwischen Gruppen; nur ein RCD mit mehr Kreisen als auf ein Blatt passen läuft
 mit „Fortsetzung“ auf das nächste Blatt weiter.
 
-Zusätzlich Stromkreisliste und Stückliste als weitere, fortlaufend nummerierte Blätter speichern:
+Zusätzlich Stromkreisliste, Stückliste und Beschriftungsstreifen als weitere, fortlaufend nummerierte Blätter speichern:
 
 ```bash
 npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaetter
@@ -188,14 +188,22 @@ npm run plan -- beispiele/einfamilienhaus.strom -o einfamilienhaus.svg --blaette
 
 PDF: In der Web-Oberfläche auf „Drucken / PDF“ klicken und als PDF speichern. Gedruckt werden
 nur fertige Blätter im Format A4 quer, alle mit Rahmen, Schriftfeld und „Blatt n von m“:
-zuerst der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung) und die Stückliste (mit
-Platzbedarf). Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
+zuerst der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung), die Stückliste (mit
+Platzbedarf) und die Beschriftungsstreifen. Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
+
+### Beschriftungsstreifen für die Hutschiene
+
+Je Hutschiene ein Streifen zum Ausschneiden; jedes Feld ist so breit wie das Gerät (TE × 17,5 mm)
+und zeigt BMK, Kurzangabe (z.B. B16, 30 mA) und Stromkreisname. Das Blatt ist maßhaltig, wenn es in
+tatsächlicher Größe gedruckt wird (Skalierung 100 %, nicht „An Seite anpassen“). Ein Kontrollmaß von
+100 mm steht mit auf dem Blatt. Annahmen: 12 TE je Hutschiene, Streifenhöhe 12 mm, Schrift 2,8 mm
+(BMK) bzw. 2,1 mm (Name); eine RCD-Gruppe bleibt auf einer Hutschiene, wenn sie hineinpasst.
+Die Breiten sind Richtwerte aus der Stückliste (`src/core/lists.ts`).
 Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
 ## Ideen für die nächsten Versionen
 
 - Mehrere Verteiler (Zählerschrank → UV EG → UV OG) mit Verweisen
-- Beschriftungsstreifen für die Hutschiene zum Ausdrucken
 - Allpolige Darstellung (L1/L2/L3/N/PE einzeln)
 - Häufung und Umgebungstemperatur in der Querschnittsprüfung, Abschaltbedingung/Schleifenimpedanz
 - Automatische Phasenverteilung als Vorschlag

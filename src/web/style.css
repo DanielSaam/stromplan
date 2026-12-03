@@ -341,7 +341,7 @@ td {
     display: block;
     background: #fff;
   }
-  /* Gedruckt werden nur die fertigen Blätter: Plan, Stromkreisliste, Stückliste */
+  /* Gedruckt werden nur die fertigen Blätter: Plan, Stromkreisliste, Stückliste, Beschriftungsstreifen */
   .toolbar,
   main {
     display: none;
@@ -356,7 +356,8 @@ td {
   .print-page:last-child {
     break-after: auto;
   }
-  /* Blatt hat das Seitenverhältnis von 277 × 190 mm; etwas Luft gegen Rundung → keine Leerseite */
+  /* Blatt hat das Seitenverhältnis von 277 × 190 mm; etwas Luft gegen Rundung → keine Leerseite.
+     188 mm = PRINT_HEIGHT_MM in src/core/svg.ts: daran hängt der Maßstab der Beschriftungsstreifen. */
   .print-page svg {
     display: block;
     width: auto;
