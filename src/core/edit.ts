@@ -105,12 +105,26 @@ export function setHeader(src: string, plan: Plan, key: HeaderKey, value: string
     .filter(([k, l]) => (k !== 'verteiler' || plan.index === 0) && (plan.secondLine === undefined || l < plan.secondLine))
     .map(([, l]) => l);
   let after = known.length ? Math.max(...known) : 0;
+  // Vorgabe der Örtlichkeit bei mehreren Verteilern vor den ersten „verteiler“, sonst gälte sie nur für ihn
+  if (key === 'örtlichkeit' && plan.secondLine !== undefined && plan.firstLine !== undefined && after >= plan.firstLine) after = plan.firstLine - 1;
   if (!known.length) {
     // nach einleitenden Kommentaren einfügen
     const lines = split(src);
     while (after < lines.length && lines[after].trim().startsWith('#')) after++;
   }
   return insertLines(src, after, [headerLine(key, value.trim())]);
+}
+
+/**
+ * Setzt, ändert oder entfernt (leerer Wert) die eigene Örtlichkeit eines Verteilers.
+ * Die neue Zeile steht direkt unter seiner Zeile `verteiler`.
+ */
+export function setOwnLocation(src: string, plan: Plan, value: string): EditResult {
+  const v = value.trim();
+  const own = plan.ownLocation?.line;
+  if (own) return v ? replaceLine(src, own, headerLine('örtlichkeit', v)) : deleteLines(src, own, own);
+  if (!v || plan.line === undefined) return { source: src };
+  return insertLines(src, plan.line, [headerLine('örtlichkeit', v)]);
 }
 
 /** Zeile, nach der Einspeisungs-Elemente (Zuleitung, Hauptschalter, ÜSS) eingefügt werden. */
@@ -230,6 +244,16 @@ export function newDistributorName(plans: Plan[]): string {
  */
 export function addDistributor(src: string, plans: Plan[], name: string, firstLines: string[]): EditResult {
   const block = [`verteiler "${name.replace(/"/g, "'")}"`, ...firstLines];
+  // Bei einem Verteiler darf die Örtlichkeit unter „verteiler“ stehen; mit einem zweiten gälte sie dann nur
+  // noch für den ersten. Deshalb vor die Zeile „verteiler“ ziehen, damit sie Vorgabe für alle bleibt.
+  const loc = plans[0].headerLines['örtlichkeit'];
+  const v = plans[0].line;
+  if (plans.length === 1 && loc !== undefined && v !== undefined && loc > v) {
+    const lines = split(src);
+    const [moved] = lines.splice(loc - 1, 1);
+    lines.splice(v - 1, 0, moved);
+    src = lines.join('\n');
+  }
   let r = appendGroup(src, block);
   if (plans[0].line === undefined) {
     const first = setHeader(r.source, plans[0], 'verteiler', plans.length === 1 && name !== 'HV' ? 'HV' : 'Verteiler 1');
@@ -257,6 +281,8 @@ export function deleteDistributor(src: string, plans: Plan[], plan: Plan): EditR
   if (plan.feed && !plan.feed.derived) remove.add(plan.feed.line);
   if (plan.mainSwitch) remove.add(plan.mainSwitch.line);
   if (plan.mainFuse) remove.add(plan.mainFuse.line);
+  if (plan.ownLocation) remove.add(plan.ownLocation.line);
+  if (plan.net?.source === 'angegeben' && plan.net.line) remove.add(plan.net.line);
   for (const g of plan.groups) {
     const [a, b] = blockRange(g);
     for (let l = a; l <= b; l++) remove.add(l);

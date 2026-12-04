@@ -347,8 +347,16 @@ export function parse(source: string): ParseResult {
       case 'oertlichkeit':
       case 'ortlichkeit':
         warnUnused(a, line, diags, ['strings'], keyword);
-        project.location = a.strings[0];
-        projectLines['örtlichkeit'] = line;
+        // unterhalb einer Zeile „verteiler“: gilt nur für diesen Verteiler, sonst Vorgabe für alle
+        if (plan.headerLines.verteiler !== undefined) {
+          if (plan.ownLocation) diags.push({ severity: 'fehler', line, message: `Örtlichkeit ist für diesen Verteiler bereits angegeben (Zeile ${plan.ownLocation.line})` });
+          plan.ownLocation = { value: a.strings[0] ?? '', line };
+          plan.lastLine = line;
+        } else {
+          if (projectLines['örtlichkeit'] !== undefined) diags.push({ severity: 'fehler', line, message: `Örtlichkeit ist bereits angegeben (Zeile ${projectLines['örtlichkeit']})` });
+          project.location = a.strings[0];
+          projectLines['örtlichkeit'] = line;
+        }
         break;
       case 'auftraggeber':
         warnUnused(a, line, diags, ['strings'], keyword);
@@ -545,9 +553,17 @@ export function parse(source: string): ParseResult {
     }
   });
 
+  // Bei nur einem Verteiler ist dessen Örtlichkeit zugleich die des Projekts (eine Angabe im Formular)
+  const single = plans.length === 1 ? plans[0] : undefined;
+  if (single?.ownLocation && projectLines['örtlichkeit'] === undefined) {
+    project.location = single.ownLocation.value;
+    projectLines['örtlichkeit'] = single.ownLocation.line;
+    delete single.ownLocation;
+  }
   for (const p of plans) {
     Object.assign(p, project);
     if (plans[1]?.line !== undefined) p.secondLine = plans[1].line;
+    if (plans[0].line !== undefined) p.firstLine = plans[0].line;
     p.headerLines = { ...projectLines, ...(p.line !== undefined ? { verteiler: p.line } : {}) };
     assignBmk(p, diags);
   }

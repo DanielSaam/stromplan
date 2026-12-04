@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billOfMaterials, compile, mainSwitchLine, parse, setHeader } from '../src/core/index';
+import { addDistributor, billOfMaterials, compile, locationOf, mainSwitchLine, parse, setHeader, setOwnLocation } from '../src/core/index';
 import type { Circuit, Diagnostic } from '../src/core/index';
 
 const messages = (ds: Diagnostic[], severity?: Diagnostic['severity']) =>
@@ -64,5 +64,56 @@ describe('Örtlichkeit', () => {
     const neu = setHeader('projekt "Haus"\nanlage "Musterweg 1"', parse('projekt "Haus"\nanlage "Musterweg 1"').plan, 'örtlichkeit', 'Keller');
     expect(neu.source).toBe('projekt "Haus"\nanlage "Musterweg 1"\nörtlichkeit "Keller"');
     expect(parse('oertlichkeit "Keller"').plan.location).toBe('Keller');
+  });
+});
+
+describe('Örtlichkeit je Verteiler', () => {
+  const src = [
+    'projekt "Haus"',
+    'örtlichkeit "Keller, Technikraum"',
+    'verteiler "HV"',
+    'ls B32 3p "UV" NYM-J 5x10 nach "UV"',
+    'verteiler "UV"',
+    'örtlichkeit "Obergeschoss, Flur"',
+    'ls B16 L1 NYM-J 3x2,5',
+  ].join('\n');
+
+  it('unter „verteiler“ gilt sie nur für diesen Verteiler', () => {
+    const { plans, planSheets, sheets, diagnostics } = compile(src);
+    expect(messages(diagnostics, 'fehler')).toEqual([]);
+    expect(locationOf(plans[0])).toBe('Keller, Technikraum');
+    expect(locationOf(plans[1])).toBe('Obergeschoss, Flur');
+    expect(planSheets[0]).toContain('Keller, Technikraum');
+    expect(planSheets[1]).toContain('Obergeschoss, Flur');
+    expect(sheets[0]).toContain('HV: Keller, Technikraum · UV: Obergeschoss, Flur');
+  });
+
+  it('setzt, ändert und entfernt die eigene Örtlichkeit', () => {
+    const { plans } = parse(src);
+    const hv = setOwnLocation(src, plans[0], 'Keller, Hausanschlussraum');
+    expect(hv.source.split('\n').slice(2, 4)).toEqual(['verteiler "HV"', 'örtlichkeit "Keller, Hausanschlussraum"']);
+    expect(locationOf(parse(hv.source).plans[0])).toBe('Keller, Hausanschlussraum');
+    const changed = setOwnLocation(src, plans[1], 'OG Bad');
+    expect(changed.source).toContain('örtlichkeit "OG Bad"');
+    const removed = setOwnLocation(src, plans[1], '');
+    expect(locationOf(parse(removed.source).plans[1])).toBe('Keller, Technikraum');
+  });
+
+  it('Vorgabe wird bei mehreren Verteilern vor dem ersten eingefügt', () => {
+    const ohne = src.replace('örtlichkeit "Keller, Technikraum"\n', '');
+    const r = setHeader(ohne, parse(ohne).plans[1], 'örtlichkeit', 'Keller');
+    const { plans } = parse(r.source);
+    expect(plans[0].ownLocation).toBeUndefined();
+    expect(locationOf(plans[0])).toBe('Keller');
+  });
+
+  it('bei einem Verteiler ist die Örtlichkeit unter „verteiler“ die des Projekts und bleibt es beim Hinzufügen', () => {
+    const one = 'projekt "Haus"\nverteiler "UV"\nörtlichkeit "Keller"\nls B16 L1';
+    const p = parse(one).plan;
+    expect(p.location).toBe('Keller');
+    expect(p.ownLocation).toBeUndefined();
+    const two = addDistributor(one, parse(one).plans, 'UV 2', ['ls B16 L1']);
+    const { plans } = parse(two.source);
+    expect(plans.map((x) => locationOf(x))).toEqual(['Keller', 'Keller']);
   });
 });

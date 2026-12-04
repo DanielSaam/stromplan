@@ -1,6 +1,7 @@
 // Gemeinsame SVG-Bausteine: Zeichenhilfe, Textumbruch und das Blatt (Rahmen + Schriftfeld),
 // das Plan, Stromkreisliste und Stückliste gleich aussehen lässt.
 
+import { locationOf } from './model';
 import type { Plan } from './model';
 
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -138,7 +139,7 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
   const left: [string, string][] = [
     ['Projekt', plan.project ?? ''],
     ['Anlage', plan.site ?? ''],
-    ['Örtlichkeit', plan.location ?? ''],
+    ['Örtlichkeit', locationOf(plan) ?? ''],
     ['Auftraggeber', plan.client ?? ''],
     ['Verteiler', plan.title ?? ''],
   ];

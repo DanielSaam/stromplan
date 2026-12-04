@@ -1,6 +1,7 @@
 # Beispiel: Hauptverteilung im Keller mit zwei Unterverteilungen
 # Jede Zeile „verteiler“ beginnt einen neuen Verteiler. Ein Abgang mit nach "…" versorgt
 # diesen Verteiler; dessen Zuleitung wird aus dem Abgang übernommen.
+# Die Örtlichkeit oben gilt für alle Verteiler; unter einem „verteiler“ gilt sie nur für ihn.
 
 projekt "Zweifamilienhaus Muster"
 anlage "Musterweg 3, 12345 Musterstadt"
@@ -26,6 +27,7 @@ ls B32 3p "UV Erdgeschoss"               NYM-J 5x10 12m nach "UV Erdgeschoss"
 ls B32 3p "UV Obergeschoss"              NYM-J 5x10 18m nach "UV Obergeschoss"
 
 verteiler "UV Erdgeschoss"
+örtlichkeit "Erdgeschoss, Flur"
 # Neozed-Lasttrennschalter D02 mit Einsätzen gG 25 A
 hauptschalter neozed 63A 3p D02 gG 25A
 
@@ -36,6 +38,7 @@ rcd 40A 30mA typ A 4p:
   ls B10 L3 "Licht EG"                   NYM-J 3x1,5 20m
 
 verteiler "UV Obergeschoss"
+örtlichkeit "Obergeschoss, Flur"
 # Neozed-Sicherungs-Lasttrennschalter statt Hauptschalter
 hauptsicherung gG 25A 3p D02
 

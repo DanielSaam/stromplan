@@ -188,6 +188,8 @@ export interface Plan {
   line?: number;
   /** Zeile, ab der ein zweiter Verteiler beginnt (Projektangaben werden davor eingefügt) */
   secondLine?: number;
+  /** Zeile `verteiler` des ersten Verteilers (Projektangaben, die für alle gelten, stehen davor) */
+  firstLine?: number;
   /** Letzte Zeile mit Inhalt, die zu diesem Verteiler gehört (0 = keine) */
   lastLine: number;
   /** Versorgender Abgang in einem anderen Verteiler (`nach "…"` dort) */
@@ -199,8 +201,10 @@ export interface Plan {
   company?: string;
   /** Anlagenadresse bzw. Standort (`anlage "…"`) */
   site?: string;
-  /** Örtlichkeit innerhalb der Anlage, z.B. „Keller, Technikraum“ (`örtlichkeit "…"`) */
+  /** Örtlichkeit als Vorgabe für alle Verteiler, z.B. „Keller, Technikraum“ (`örtlichkeit "…"` vor dem ersten `verteiler`) */
   location?: string;
+  /** Eigene Örtlichkeit dieses Verteilers (`örtlichkeit "…"` unterhalb seiner Zeile `verteiler`); geht der Vorgabe vor */
+  ownLocation?: { value: string; line: number };
   /** Auftraggeber bzw. Kunde (`auftraggeber "…"`) */
   client?: string;
   date?: string;
@@ -216,6 +220,11 @@ export interface Plan {
   columnsPerSheet?: number;
   /** Zeilen der Kopfangaben, damit Formulare sie ändern können */
   headerLines: Partial<Record<HeaderKey, number>>;
+}
+
+/** Örtlichkeit eines Verteilers: die eigene, sonst die Vorgabe des Projekts */
+export function locationOf(plan: Plan): string | undefined {
+  return plan.ownLocation?.value ?? plan.location;
 }
 
 export type HeaderKey = 'projekt' | 'anlage' | 'örtlichkeit' | 'auftraggeber' | 'verteiler' | 'bearbeiter' | 'firma' | 'datum' | 'verlegeart';

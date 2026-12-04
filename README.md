@@ -111,7 +111,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `projekt`, `bearbeiter` | `projekt "Einfamilienhaus Muster"` |
 | `verteiler` | `verteiler "UV Erdgeschoss"` (jede weitere Zeile `verteiler` beginnt einen neuen Verteiler, siehe unten) |
 | `anlage`, `auftraggeber`, `firma` | `anlage "Musterweg 1, 12345 Musterstadt"` (erscheinen im Schriftfeld) |
-| `örtlichkeit` | `örtlichkeit "Keller, Technikraum"` (Ort innerhalb der Anlage; Schriftfeld und Titelblatt) |
+| `örtlichkeit` | `örtlichkeit "Keller, Technikraum"` (Ort innerhalb der Anlage; Schriftfeld und Titelblatt; je Verteiler möglich, siehe unten) |
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
@@ -193,6 +193,9 @@ rcd 40A 30mA typ A 4p:
   gegen den Abgang geprüft. Im Plan stehen Verweise in beide Richtungen mit Blattnummer.
 - Die Leistung der Unterverteilung zählt in der Phasenbelastung des versorgenden Verteilers mit,
   wenn am Abgang keine eigene Leistung steht.
+- Örtlichkeit: Eine Zeile `örtlichkeit` vor dem ersten `verteiler` gilt für alle Verteiler. Steht sie
+  unter einer Zeile `verteiler`, gilt sie nur für diesen und geht der Vorgabe vor. Im Formular steht
+  dafür beim Verteiler das Feld „Örtlichkeit dieses Verteilers“.
 - BMK zählen je Verteiler ab `-Q1`/`-F1`.
 - Blätter: vorne das Titelblatt, dann je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
   Stückliste über alle Verteiler. Die Blattnummern laufen durch das ganze Projekt.

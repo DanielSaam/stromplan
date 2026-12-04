@@ -31,6 +31,7 @@ import {
   renameDistributor,
   replaceLine,
   setHeader,
+  setOwnLocation,
   setNet,
   spdLine,
   suggestPhase,
@@ -305,7 +306,7 @@ export class FormView {
       h.push('</ul></div>');
     }
 
-    h.push(this.renderHeader(plan));
+    h.push(this.renderHeader(plan, plans));
     h.push(this.renderDistributors(plans, plan, byLine));
 
     h.push('<h3 class="fv-h">Einspeisung</h3><div class="fv-list">');
@@ -398,7 +399,7 @@ export class FormView {
     el?.focus({ preventScroll: false });
   }
 
-  private renderHeader(plan: Plan) {
+  private renderHeader(plan: Plan, plans: Plan[]) {
     const f = (key: HeaderKey, label: string, value: string, attrs = '', wide: boolean | 'span2' = false) =>
       field(label, `<input data-h="${key}" data-f="h-${key}" value="${esc(value)}" ${attrs}${IMPORTANT[key] && !value ? ' class="missing"' : ''}/>`, wide);
     const vaOpts: [string, string][] = [['', 'Standard (C)'], ...VERLEGEARTEN.map((v): [string, string] => [v, VA_LABEL[v]])];
@@ -413,7 +414,7 @@ export class FormView {
       <div class="fv-grid">
         ${f('projekt', 'Projekt', plan.project ?? '', 'placeholder="z.B. Einfamilienhaus Muster"', 'span2')}
         ${f('anlage', 'Anlage (Adresse)', plan.site ?? '', 'placeholder="Straße, PLZ Ort"', 'span2')}
-        ${f('örtlichkeit', 'Örtlichkeit', plan.location ?? '', 'placeholder="z.B. Keller, Technikraum"', 'span2')}
+        ${f('örtlichkeit', plans.length > 1 ? 'Örtlichkeit (Vorgabe für alle Verteiler)' : 'Örtlichkeit', plan.location ?? '', 'placeholder="z.B. Keller, Technikraum"', 'span2')}
         ${f('auftraggeber', 'Auftraggeber', plan.client ?? '', 'placeholder="optional"')}
         ${f('bearbeiter', 'Bearbeiter', plan.author ?? '', 'placeholder="dein Name"')}
         ${f('firma', 'Firma', plan.company ?? '', 'placeholder="optional"')}
@@ -461,6 +462,15 @@ export class FormView {
       ${diags}
       <div class="fv-grid">
         ${field('Name des Verteilers', `<input data-h="verteiler" data-f="h-verteiler" value="${esc(plan.title ?? '')}" placeholder="z.B. UV Erdgeschoss"${plan.title ? '' : ' class="missing"'}/>`, true)}
+        ${
+          plans.length > 1
+            ? field(
+                'Örtlichkeit dieses Verteilers',
+                `<input data-loc="1" data-f="h-own-location" value="${esc(plan.ownLocation?.value ?? '')}" placeholder="${esc(plan.location ? `wie Projekt: ${plan.location}` : 'z.B. Obergeschoss, Flur')}"/>`,
+                true,
+              )
+            : ''
+        }
       </div>
       ${from}
       ${plans.length > 1 ? `<div class="fv-dist-foot"><button type="button" class="link danger" data-act="del-v" data-line="-2">Diesen Verteiler löschen</button></div>` : ''}
@@ -629,6 +639,11 @@ export class FormView {
     if (target.dataset.sel === 'v') {
       this.openLine = undefined;
       this.ctx.select(Number((target as HTMLSelectElement).value));
+      return;
+    }
+    if (target.dataset.loc) {
+      const value = (target as HTMLInputElement).value;
+      this.deferApply(() => setOwnLocation(this.ctx.source(), this.ctx.plan(), value), -2);
       return;
     }
     if (target.dataset.h) {

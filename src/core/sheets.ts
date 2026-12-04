@@ -4,7 +4,7 @@
 import { MAX_UNBALANCE, phaseLoads } from './checks';
 import { billOfMaterials, circuitList, railLayout, spaceRequirement, TE_MM } from './lists';
 import type { Rail } from './lists';
-import { allCircuits, formatNumber } from './model';
+import { allCircuits, formatNumber, locationOf } from './model';
 import type { Circuit, Plan } from './model';
 import { netOf, netSummary } from './net';
 import { paginatePlan, renderPlan } from './render';
@@ -410,6 +410,16 @@ export interface TocEntry {
   group?: boolean;
 }
 
+/** Örtlichkeit für das Titelblatt: eine gemeinsame, sonst je Verteiler („HV Keller: Keller · UV OG: Flur“). */
+function projectLocations(plans: Plan[], name: (p: Plan) => string): string {
+  const all = plans.map((p) => locationOf(p));
+  if (all.every((l) => l === all[0])) return all[0] ?? '';
+  return plans
+    .filter((p) => locationOf(p))
+    .map((p) => `${name(p)}: ${locationOf(p)}`)
+    .join(' · ');
+}
+
 const range = (e: TocEntry) => (e.from === undefined ? '' : e.to !== undefined && e.to > e.from ? `${e.from}–${e.to}` : String(e.from));
 
 /**
@@ -449,7 +459,7 @@ function titlePage(plans: Plan[], toc: TocEntry[], date: string): Svg {
   const facts: [string, string][] = [
     ['Projekt', p.project ?? ''],
     ['Anlage', p.site ?? ''],
-    ['Örtlichkeit', p.location ?? ''],
+    ['Örtlichkeit', projectLocations(plans, name)],
     ['Auftraggeber', p.client ?? ''],
     ['Erstellt von', [p.company, p.author].filter(Boolean).join(', ')],
     ['Datum', p.date ?? date],
