@@ -156,6 +156,8 @@ die Netzangabe im Plan und mehrere Prüfungen ab.
 
 Nötige Adern der Zuleitung: TN-S/TN-C-S 5 bzw. 3 (mit N und PE), TN-C 4 bzw. 2 (PEN),
 TT 4 bzw. 2 (der PE kommt vom Anlagenerder, z.B. `zuleitung NYY-J 2x6` bei `netz TT 1p`).
+Auch Stromkreise dürfen im TT-Netz ohne PE geführt werden (z.B. `NYY-O 2x6` zu einem Verbraucher
+mit eigenem Erder); das gibt nur einen Hinweis.
 
 - Ohne Angabe gilt TN-C-S 3p (mit Hinweis).
 - Ein Unterverteiler übernimmt das Netz des versorgenden Verteilers: nach der PEN-Aufteilung wird
@@ -198,7 +200,7 @@ rcd 40A 30mA typ A 4p:
 |---|---|
 | Fehler | Unbekannte Schlüsselwörter/Angaben, doppelte BMK, Einrückung ohne RCD |
 | Fehler | Nennstrom des LS größer als Strombelastbarkeit Iz der Leitung (je Verlegeart) |
-| Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4; Zuleitung je nach Netzform) |
+| Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4; im TT-Netz ohne PE 2 bzw. 3, siehe Netzform; Zuleitung je nach Netzform) |
 | Fehler | TT: RA · IΔn > 50 V (DIN VDE 0100-410); TN-C: RCD am PEN, PEN unter 10 mm² |
 | Fehler | Einphasige Versorgung: Stromkreis auf L2/L3 oder Drehstromkreis |
 | Warnung | TT: Stromkreis ohne RCD (ein LS allein schaltet bei Körperschluss meist nicht ab) |

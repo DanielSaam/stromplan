@@ -248,7 +248,24 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
       d.push({ severity: 'hinweis', line: c.line, message: `${label}: Leitung nicht angegeben, Querschnitt kann nicht geprüft werden` });
     } else {
       const need = c.threePhase ? 4 : 3;
-      if (c.cable.cores < need) {
+      if (net.form === 'TT') {
+        // Im TT-Netz darf der PE auch vom Erder am Verbraucher kommen (z.B. Außenanlage mit eigenem Erder):
+        // die Leitung braucht dann nur die aktiven Leiter.
+        const active = c.threePhase ? 3 : 2;
+        if (c.cable.cores < active) {
+          d.push({
+            severity: 'fehler',
+            line: c.line,
+            message: `${label}: ${c.cable.cores} Adern reichen nicht, ${c.threePhase ? 'Drehstrom braucht mindestens 3 (L1, L2, L3), mit N 4' : 'Wechselstrom braucht 2 (L, N)'}`,
+          });
+        } else if (c.cable.cores < need) {
+          d.push({
+            severity: 'hinweis',
+            line: c.line,
+            message: `${label}: Leitung ohne PE. Im TT-Netz zulässig, wenn die Körper am Verbraucher an einen Erder angeschlossen sind (RA · IΔn ≤ 50 V auch dort)`,
+          });
+        }
+      } else if (c.cable.cores < need) {
         d.push({
           severity: 'fehler',
           line: c.line,

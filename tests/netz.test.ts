@@ -106,4 +106,14 @@ describe('Netzform', () => {
     expect(changed.source).toContain('netz TN-C-S 3p');
     expect(setNet(changed.source, parse(changed.source).plan, undefined).source).toBe(src);
   });
+
+  it('erlaubt im TT-Netz Stromkreise ohne PE in der Leitung (Erder am Verbraucher)', () => {
+    const tt = compile('netz TT 1p erder 30Ω\nzuleitung NYY-O 2x6 32A\nls B16 L1 "WHZ 1" NYY-O 2x6 18m 3kW ohne-rcd');
+    expect(messages(tt.diagnostics, 'fehler')).toEqual([]);
+    expect(messages(tt.diagnostics, 'hinweis').some((m) => m.includes('ohne PE'))).toBe(true);
+    const tn = compile('netz TN-S 1p\nzuleitung NYY-J 3x6 32A\nls B16 L1 NYY-O 2x6');
+    expect(messages(tn.diagnostics, 'fehler').some((m) => m.includes('2 Adern reichen nicht'))).toBe(true);
+    const zuWenig = compile('netz TT 1p erder 30Ω\nzuleitung NYY-O 2x6 32A\nls B16 L1 NYY-O 1x6');
+    expect(messages(zuWenig.diagnostics, 'fehler').some((m) => m.includes('braucht 2 (L, N)'))).toBe(true);
+  });
 });
