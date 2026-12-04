@@ -2,7 +2,7 @@
 // Wird von der Formular-Ansicht benutzt, um genau eine Zeile neu zu schreiben.
 
 import { formatNumber } from './model';
-import type { Cable, Circuit, Feed, MainSwitch, Rcd, Spd } from './model';
+import type { Cable, Circuit, Feed, MainSwitch, Net, Rcd, Spd } from './model';
 
 const n = formatNumber;
 
@@ -49,6 +49,13 @@ export function spdLine(s: Spd): string {
 
 export function mainSwitchLine(m: MainSwitch): string {
   return ['hauptschalter', `${n(m.ratedCurrent)}A`, `${m.poles}p`, ...(m.bmkExplicit && m.bmk ? [m.bmk] : [])].join(' ');
+}
+
+/** `netz TT 1p erder 30Ω` */
+export function netLine(net: Pick<Net, 'form' | 'phases' | 'earthResistance'>): string {
+  const p = ['netz', net.form, `${net.phases}p`];
+  if (net.form === 'TT' && net.earthResistance !== undefined) p.push('erder', `${n(net.earthResistance)}Ω`);
+  return p.join(' ');
 }
 
 export function feedLine(f: Omit<Feed, 'line'>): string {

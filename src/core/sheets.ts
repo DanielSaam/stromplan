@@ -6,6 +6,7 @@ import { billOfMaterials, circuitList, railLayout, spaceRequirement, TE_MM } fro
 import type { Rail } from './lists';
 import { allCircuits, formatNumber } from './model';
 import type { Circuit, Plan } from './model';
+import { netOf, netSummary } from './net';
 import { paginatePlan, renderPlan } from './render';
 import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, textWidth, TITLE_GAP, titleTop, UNITS_PER_MM, wrap } from './svg';
 
@@ -451,6 +452,7 @@ function titlePage(plans: Plan[], toc: TocEntry[], date: string): Svg {
     ['Auftraggeber', p.client ?? ''],
     ['Erstellt von', [p.company, p.author].filter(Boolean).join(', ')],
     ['Datum', p.date ?? date],
+    ['Netz', netSummary(netOf(plans.find((x) => !x.supply) ?? plans[0]))],
     ['Verteiler', plans.map(name).join(', ')],
     ['Umfang', `${sheets} Blätter, ${circuits} Stromkreis${circuits === 1 ? '' : 'e'}`],
   ];

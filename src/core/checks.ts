@@ -3,6 +3,12 @@
 
 import { allCircuits, formatNumber, PHASES } from './model';
 import type { Circuit, Diagnostic, Phase, Plan, Verlegeart } from './model';
+import { feedConductors, netLabel, netOf } from './net';
+
+/** Höchstzulässige Berührungsspannung für die Bedingung RA · IΔn ≤ 50 V im TT-Netz */
+export const MAX_TOUCH_VOLTAGE = 50;
+/** Mindestquerschnitt eines PEN-Leiters aus Kupfer in mm² (DIN VDE 0100-540) */
+export const MIN_PEN_CU = 10;
 
 /**
  * Strombelastbarkeit Iz in A, Kupfer, PVC-Isolierung, 30 °C Umgebung, ohne Häufung.
@@ -86,6 +92,7 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
   const d: Diagnostic[] = [];
   const circuits = allCircuits(plan);
   const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity);
+  const net = netOf(plan);
 
   // --- Einspeisung -----------------------------------------------------------
   if (!plan.feed) {
@@ -99,7 +106,7 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
   } else if (!plan.feed.derived) {
     const f = plan.feed;
     if (f.cable && f.fuse) {
-      const iz = ampacity(f.cable.crossSection, plan.verlegeart, 3);
+      const iz = ampacity(f.cable.crossSection, plan.verlegeart, net.phases === 3 ? 3 : 2);
       if (iz !== undefined && f.fuse > iz) {
         d.push({
           severity: 'fehler',
@@ -108,8 +115,69 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
         });
       }
     }
-    if (f.cable && f.cable.cores < 5) {
-      d.push({ severity: 'hinweis', line: f.line, message: `Zuleitung mit ${f.cable.cores} Adern: für einen Drehstrom-Verteiler mit N und PE sind 5 Adern üblich` });
+  }
+  // Adern der Zuleitung (auch wenn sie aus dem versorgenden Abgang übernommen ist)
+  if (plan.feed?.cable) {
+    const f = plan.feed;
+    const need = feedConductors(net);
+    const where = f.derived ? `Leitung zu diesem Verteiler (${f.source ?? 'Abgang'})` : 'Zuleitung';
+    if (f.cable!.cores < need.length) {
+      d.push({
+        severity: 'fehler',
+        line: f.line,
+        message: `${where} hat ${f.cable!.cores} Adern, ${net.form} ${netLabel(net)} braucht ${need.length} (${need.join(', ')})`,
+      });
+    } else if (net.form === 'TT' && f.cable!.cores > need.length && !f.derived) {
+      d.push({ severity: 'hinweis', line: f.line, message: `Im TT-Netz kommt der PE vom Anlagenerder; die Zuleitung braucht nur ${need.length} Adern (${need.join(', ')})` });
+    }
+    if (net.form === 'TN-C' && f.cable!.crossSection < MIN_PEN_CU) {
+      d.push({ severity: 'fehler', line: f.line, message: `PEN-Leiter muss mindestens ${MIN_PEN_CU} mm² Cu haben; ${where} hat ${formatNumber(f.cable!.crossSection)} mm²` });
+    }
+  }
+
+  // --- Netz ------------------------------------------------------------------
+  if (net.source === 'angenommen' && !plan.supply) {
+    d.push({ severity: 'hinweis', message: `Netzform nicht angegeben, angenommen wird ${net.form} ${netLabel(net)} (z.B. netz TT 1p ergänzen)` });
+  }
+  if (net.form === 'IT' && !plan.supply) {
+    d.push({ severity: 'hinweis', line: net.line, message: 'IT-Netz: Isolationsüberwachung und Abschaltbedingungen beim zweiten Fehler werden hier nicht geprüft' });
+  }
+  if (net.form === 'TN-C') {
+    for (const g of plan.groups) {
+      if (g.kind === 'rcd' || g.kind === 'rcbo') {
+        d.push({ severity: 'fehler', line: g.line, message: `${g.bmk}: RCD funktioniert im TN-C-Netz nicht (PEN). Davor PEN in N und PE aufteilen, dann gilt TN-C-S` });
+      }
+    }
+  }
+  if (net.form === 'TT') {
+    const ra = net.earthResistance;
+    if (ra === undefined && !plan.supply) {
+      d.push({ severity: 'hinweis', line: net.line, message: 'TT-Netz: Erdungswiderstand RA angeben (z.B. erder 30Ω), dann wird RA · IΔn ≤ 50 V geprüft' });
+    }
+    if (ra !== undefined) {
+      const rcdsHere: { bmk: string; line: number; residual: number }[] = [];
+      for (const g of plan.groups) {
+        if (g.kind === 'rcd') rcdsHere.push({ bmk: g.bmk, line: g.line, residual: g.residualCurrent });
+        else if (g.kind === 'rcbo' && g.residualCurrent !== undefined) rcdsHere.push({ bmk: g.bmk, line: g.line, residual: g.residualCurrent });
+      }
+      for (const g of rcdsHere) {
+        const idn = g.residual / 1000;
+        if (ra * idn > MAX_TOUCH_VOLTAGE) {
+          d.push({
+            severity: 'fehler',
+            line: g.line,
+            message: `${g.bmk}: RA · IΔn = ${formatNumber(ra)} Ω · ${formatNumber(idn * 1000)} mA = ${formatNumber(ra * idn)} V, über ${MAX_TOUCH_VOLTAGE} V (DIN VDE 0100-410). RA höchstens ${formatNumber(Math.floor(MAX_TOUCH_VOLTAGE / idn))} Ω`,
+          });
+        }
+      }
+    }
+  }
+  if (net.phases === 1 && plan.mainSwitch && plan.mainSwitch.poles > 2) {
+    d.push({ severity: 'hinweis', line: plan.mainSwitch.line, message: `Einphasige Einspeisung: ein 2-poliger Hauptschalter (L, N) genügt` });
+  }
+  if (net.phases === 1) {
+    for (const g of plan.groups) {
+      if (g.kind === 'rcd' && g.poles === 4) d.push({ severity: 'hinweis', line: g.line, message: `${g.bmk}: Einphasige Einspeisung: ein 2-poliger RCD genügt` });
     }
   }
   if (plan.mainSwitch && plan.feed?.fuse && plan.mainSwitch.ratedCurrent < plan.feed.fuse) {
@@ -163,6 +231,9 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
       if (phases.size > 1) {
         d.push({ severity: 'fehler', line: g.line, message: `${g.bmk}: 2-poliger RCD führt nur einen Außenleiter, die Stromkreise liegen aber auf ${[...phases].sort().join(', ')}` });
       }
+      if (net.phases === 1 && g.phase && g.phase !== 'L1') {
+        d.push({ severity: 'fehler', line: g.line, message: `${g.bmk}: ${g.phase} gibt es bei einphasiger Einspeisung nicht, nur L1` });
+      }
     }
   }
 
@@ -171,7 +242,7 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
     const label = `${c.bmk}${c.name ? ` (${c.name})` : ''}`;
     const va = c.verlegeart ?? plan.verlegeart;
 
-    if (!c.threePhase && !c.phases.length) d.push({ severity: 'hinweis', line: c.line, message: `${label}: Phase nicht angegeben (L1, L2 oder L3)` });
+    if (net.phases === 3 && !c.threePhase && !c.phases.length) d.push({ severity: 'hinweis', line: c.line, message: `${label}: Phase nicht angegeben (L1, L2 oder L3)` });
 
     if (!c.cable) {
       d.push({ severity: 'hinweis', line: c.line, message: `${label}: Leitung nicht angegeben, Querschnitt kann nicht geprüft werden` });
@@ -213,13 +284,27 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
     const residual = c.kind === 'rcbo' ? c.residualCurrent! : rcd?.residualCurrent;
     const rcdType = c.kind === 'rcbo' ? c.rcdType : rcd?.rcdType;
     const protectedBy30 = residual !== undefined && residual <= 30;
-    // Abgänge zu einem anderen Verteiler: dort sitzen die RCDs der Endstromkreise
-    if (!protectedBy30 && !c.flags.has('ohne-rcd') && c.targetIndex === undefined) {
+    if (net.form === 'TT' && residual === undefined) {
+      // Im TT-Netz ist die Fehlerschleife über die Erder so hochohmig, dass ein LS allein nicht abschaltet
+      d.push({
+        severity: 'warnung',
+        line: c.line,
+        message: `${label}: Im TT-Netz schaltet ein LS bei Körperschluss meist nicht rechtzeitig ab; Fehlerschutz mit RCD vorsehen${c.targetIndex !== undefined ? ' (für Zuleitungen z.B. selektiver RCD)' : ''}`,
+      });
+    } else if (!protectedBy30 && !c.flags.has('ohne-rcd') && c.targetIndex === undefined) {
+      // Abgänge zu einem anderen Verteiler: dort sitzen die RCDs der Endstromkreise
       d.push({
         severity: 'warnung',
         line: c.line,
         message: `${label}: Kein RCD ≤ 30 mA vorgeschaltet. Für Steckdosen bis 32 A und Beleuchtung in Wohnungen gefordert (DIN VDE 0100-410). Falls bewusst so geplant: „ohne-rcd“ ergänzen`,
       });
+    }
+
+    if (net.phases === 1) {
+      if (c.threePhase) d.push({ severity: 'fehler', line: c.line, message: `${label}: Drehstromkreis, aber der Verteiler wird nur einphasig versorgt (${netLabel(net)})` });
+      else if (c.phases[0] && c.phases[0] !== 'L1') {
+        d.push({ severity: 'fehler', line: c.line, message: `${label}: ${c.phases[0]} gibt es bei einphasiger Einspeisung nicht, nur L1` });
+      }
     }
 
     if (rcd) {
@@ -242,7 +327,7 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
 
   // --- Phasenverteilung ------------------------------------------------------
   const loads = phaseLoads(plan);
-  if (loads.some((l) => l.power > 0)) {
+  if (net.phases === 3 && loads.some((l) => l.power > 0)) {
     const max = Math.max(...loads.map((l) => l.power));
     const min = Math.min(...loads.map((l) => l.power));
     if (max - min > MAX_UNBALANCE) {

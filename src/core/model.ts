@@ -30,6 +30,23 @@ export interface Feed {
   derived?: boolean;
 }
 
+/** Netzsysteme nach DIN VDE 0100-100 */
+export type Netzform = 'TN-C-S' | 'TN-S' | 'TN-C' | 'TT' | 'IT';
+export const NETZFORMEN: Netzform[] = ['TN-C-S', 'TN-S', 'TN-C', 'TT', 'IT'];
+
+/** Netz am Verteiler (`netz TT 1p erder 30Ω`) */
+export interface Net {
+  form: Netzform;
+  /** 3 = Drehstrom 400/230 V, 1 = Wechselstrom 230 V */
+  phases: 1 | 3;
+  /** Erdungswiderstand des Anlagenerders RA in Ω (für das TT-Netz) */
+  earthResistance?: number;
+  /** Zeile `netz …`, wenn im Verteiler angegeben */
+  line?: number;
+  /** angegeben = eigene Zeile, übernommen = vom versorgenden Verteiler, angenommen = Standard */
+  source: 'angegeben' | 'übernommen' | 'angenommen';
+}
+
 export interface MainSwitch {
   bmk: string;
   /** true, wenn das BMK im Text steht (sonst automatisch vergeben) */
@@ -130,6 +147,8 @@ export interface Plan {
   date?: string;
   verlegeart: Verlegeart;
   feed?: Feed;
+  /** Netz (immer gesetzt nach parse(); ohne Angabe übernommen oder angenommen) */
+  net?: Net;
   mainSwitch?: MainSwitch;
   groups: Group[];
   /** Höchstzahl an Abgängen je Planblatt (`kreise je blatt 12`); ohne Angabe gilt der Standardwert */

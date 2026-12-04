@@ -4,10 +4,11 @@
 // gelöschten Bereich liegen.
 
 import { phaseLoads } from './checks';
-import type { Circuit, Group, HeaderKey, Phase, Plan, Rcd } from './model';
+import type { Circuit, Group, HeaderKey, Net, Phase, Plan, Rcd } from './model';
 import { splitComment } from './parser';
 import { allCircuits } from './model';
-import { circuitLine, headerLine } from './serialize';
+import { netOf } from './net';
+import { circuitLine, headerLine, netLine } from './serialize';
 
 export interface EditResult {
   source: string;
@@ -85,6 +86,7 @@ export function addToRcd(src: string, rcd: Rcd, content: string): EditResult {
 
 /** Phase mit der geringsten Belastung (erst Leistung, dann Anzahl Stromkreise). */
 export function suggestPhase(plan: Plan): Phase {
+  if (netOf(plan).phases === 1) return 'L1';
   const loads = phaseLoads(plan);
   loads.sort((a, b) => a.power - b.power || a.circuits - b.circuits);
   return loads[0].phase;
@@ -119,6 +121,24 @@ export function feedInsertPoint(plan: Plan): number {
   let after = candidates.length ? Math.max(...candidates) : 0;
   if (firstGroup !== undefined && after >= firstGroup) after = firstGroup - 1;
   return after;
+}
+
+/**
+ * Setzt die Netzangabe des Verteilers (Zeile `netz …`) oder entfernt sie (`undefined`), dann gilt
+ * wieder die übernommene bzw. angenommene Netzform. Neue Zeile steht vor der Zuleitung.
+ */
+export function setNet(src: string, plan: Plan, net: Pick<Net, 'form' | 'phases' | 'earthResistance'> | undefined): EditResult {
+  const existing = plan.net?.source === 'angegeben' ? plan.net.line : undefined;
+  if (existing) {
+    if (!net) return deleteLines(src, existing, existing);
+    return replaceLine(src, existing, netLine(net));
+  }
+  if (!net) return { source: src };
+  const own = plan.index === 0 ? Object.values(plan.headerLines) : [plan.line];
+  let after = Math.max(0, ...own.filter((x): x is number => !!x));
+  const firstElement = [plan.feed?.derived ? undefined : plan.feed?.line, plan.mainSwitch?.line, plan.groups[0]?.line].filter((x): x is number => !!x);
+  if (firstElement.length && after >= Math.min(...firstElement)) after = Math.min(...firstElement) - 1;
+  return insertLines(src, after, [netLine(net)]);
 }
 
 /** Löscht ein Element; beim RCD samt seinen Stromkreisen. */

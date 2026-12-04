@@ -15,16 +15,22 @@ import {
   mainSwitchLine,
   moveCircuit,
   moveElement,
+  NETZFORM_INFO,
+  NETZFORMEN,
+  netLine,
+  netOf,
+  netSummary,
   newDistributorName,
   rcdLine,
   renameDistributor,
   replaceLine,
   setHeader,
+  setNet,
   spdLine,
   suggestPhase,
 } from '../core/index';
 import { forget, remember, remembered } from './person';
-import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group, HeaderKey, MainSwitch, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from '../core/index';
+import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group, HeaderKey, MainSwitch, Net, Netzform, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from '../core/index';
 
 export interface FormContext {
   result(): CompileResult;
@@ -41,6 +47,7 @@ export interface FormContext {
 }
 
 type Item =
+  | { kind: 'net'; el: Net }
   | { kind: 'feed'; el: Feed }
   | { kind: 'main'; el: MainSwitch }
   | { kind: 'spd'; el: Spd }
@@ -85,6 +92,14 @@ function parseNum(s: string): number | undefined {
 
 function withCurrent<T extends string | number>(list: T[], current: T | undefined): T[] {
   return current === undefined || list.includes(current) ? list : [...list, current].sort((a, b) => (a < b ? -1 : 1));
+}
+
+/** Phasenauswahl; bei einphasiger Versorgung nur L1 (eine abweichende Angabe bleibt sichtbar, damit sie korrigiert werden kann) */
+function phaseOptions(phases: 1 | 3, c: Circuit): [string, string][] {
+  const all: [string, string][] = [['L1', 'L1'], ['L2', 'L2'], ['L3', 'L3'], ['3p', 'Drehstrom']];
+  if (phases === 3) return all;
+  const cur = c.threePhase ? '3p' : c.phases[0];
+  return all.filter(([v]) => v === 'L1' || v === cur);
 }
 
 // --- Feld-Bausteine -------------------------------------------------------------------
@@ -236,6 +251,7 @@ export class FormView {
     const plan = this.ctx.plan();
     if (this.focusAfterRender === undefined) this.rememberFocus();
     this.items.clear();
+    if (plan.net?.source === 'angegeben' && plan.net.line) this.items.set(plan.net.line, { kind: 'net', el: plan.net });
     if (plan.feed && !plan.feed.derived) this.items.set(plan.feed.line, { kind: 'feed', el: plan.feed });
     if (plan.mainSwitch) this.items.set(plan.mainSwitch.line, { kind: 'main', el: plan.mainSwitch });
     for (const g of plan.groups) {
@@ -264,6 +280,16 @@ export class FormView {
     h.push(this.renderDistributors(plans, plan, byLine));
 
     h.push('<h3 class="fv-h">Einspeisung</h3><div class="fv-list">');
+    const net = netOf(plan);
+    if (net.source === 'angegeben' && net.line) h.push(this.row(net.line, 0, `Netz ${net.form}`, '', [netSummary(net).split(' · ').slice(1).join(' · '), NETZFORM_INFO[net.form]], byLine, { del: true }));
+    else {
+      const why = net.source === 'übernommen' ? 'vom versorgenden Verteiler übernommen' : 'nicht angegeben, angenommen';
+      h.push(`<div class="fv-row lvl-0 fv-derived">
+        <div class="fv-main"><span class="fv-title">Netz ${esc(net.form)}</span>
+        <span class="fv-details">${esc(netSummary(net).split(' · ').slice(1).join(' · '))} · ${esc(why)}</span></div>
+        <span class="fv-tools"><button type="button" class="link" data-act="add-net">Netzform festlegen</button></span>
+      </div>`);
+    }
     if (plan.feed?.derived && plan.supply) {
       const from = plans[plan.supply.plan];
       const c = plan.supply.circuit;
@@ -432,6 +458,16 @@ export class FormView {
     const plan = this.ctx.plan();
     let body = '';
     switch (item.kind) {
+      case 'net': {
+        const nt = item.el;
+        body =
+          field('Netzform', select('form', NETZFORMEN.map((f): [string, string] => [f, `${f} – ${NETZFORM_INFO[f]}`]), nt.form), true) +
+          field('Versorgung', seg('phases', line, [['3', 'Drehstrom 400/230 V'], ['1', 'Wechselstrom 230 V']], String(nt.phases)), 'span2') +
+          (nt.form === 'TT'
+            ? field('Erdungswiderstand RA', input('ra', nt.earthResistance !== undefined ? n(nt.earthResistance) : '', 'inputmode="decimal" placeholder="z.B. 30"') + '<em>Ω</em>')
+            : '');
+        break;
+      }
       case 'feed': {
         const f = item.el;
         body = cableFields(f.cable) + field('Herkunft', input('source', f.source ?? '', 'placeholder="z.B. Zählerschrank"')) + field('Vorsicherung', numSelect('fuse', FUSES, f.fuse, 'A', 'keine Angabe'));
@@ -439,7 +475,7 @@ export class FormView {
       }
       case 'main': {
         const m = item.el;
-        body = field('Nennstrom', numSelect('current', MAIN_CURRENTS, m.ratedCurrent, 'A')) + field('Polzahl', seg('poles', line, [['3', '3-polig'], ['4', '4-polig']], String(m.poles))) + bmkField(m.bmk, m.bmkExplicit);
+        body = field('Nennstrom', numSelect('current', MAIN_CURRENTS, m.ratedCurrent, 'A')) + field('Polzahl', seg('poles', line, [['2', '2-polig'], ['3', '3-polig'], ['4', '4-polig']], String(m.poles))) + bmkField(m.bmk, m.bmkExplicit);
         break;
       }
       case 'spd': {
@@ -474,7 +510,7 @@ export class FormView {
           field('Charakteristik', seg('char', line, CHARS, c.characteristic), 'span2') +
           field('Nennstrom', numSelect('current', LS_CURRENTS, c.ratedCurrent, 'A')) +
           (c.kind === 'rcbo' ? field('Fehlerstrom', numSelect('residual', RESIDUALS, c.residualCurrent, 'mA')) + field('Typ', select('rcdtype', RCD_TYPES, c.rcdType)) : '') +
-          field('Phase', seg('phase', line, [['L1', 'L1'], ['L2', 'L2'], ['L3', 'L3'], ['3p', 'Drehstrom']], c.threePhase ? '3p' : (c.phases[0] ?? '')), 'span2') +
+          field('Phase', seg('phase', line, phaseOptions(netOf(plan).phases, c), c.threePhase ? '3p' : (c.phases[0] ?? '')), 'span2') +
           cableFields(c.cable) +
           field('Länge', input('length', c.length !== undefined ? n(c.length) : '', 'inputmode="decimal"') + '<em>m</em>') +
           field('Leistung', input('power', c.power !== undefined ? n(c.power / 1000) : '', 'inputmode="decimal"') + '<em>kW</em>') +
@@ -536,6 +572,11 @@ export class FormView {
     const v = this.values(form);
 
     switch (item.kind) {
+      case 'net': {
+        const nt = { form: v.form as Netzform, phases: v.phases === '1' ? 1 : 3, earthResistance: v.form === 'TT' ? parseNum(v.ra ?? '') : undefined } as const;
+        this.deferApply(replaceLine(src, line, netLine(nt)), line);
+        break;
+      }
       case 'feed': {
         const f: Omit<Feed, 'line'> = { cable: readCable(v), source: v.source.trim() || undefined, fuse: parseNum(v.fuse) };
         this.deferApply(replaceLine(src, line, feedLine(f)), line);
@@ -690,10 +731,10 @@ export class FormView {
       case 'del': {
         if (!item) return;
         const label =
-          item.kind === 'feed' ? 'Zuleitung' : item.kind === 'main' ? 'Hauptschalter' : item.kind === 'circuit' ? `${item.el.bmk}${item.el.name ? ' ' + item.el.name : ''}` : item.el.bmk;
+          item.kind === 'net' ? 'Netzangabe' : item.kind === 'feed' ? 'Zuleitung' : item.kind === 'main' ? 'Hauptschalter' : item.kind === 'circuit' ? `${item.el.bmk}${item.el.name ? ' ' + item.el.name : ''}` : item.el.bmk;
         const what = item.kind === 'rcd' && item.el.children.length ? `${label} mit ${item.el.children.length} Stromkreis${item.el.children.length > 1 ? 'en' : ''}` : label;
         this.openLine = undefined;
-        this.ctx.apply(deleteElement(src, item.kind === 'feed' || item.kind === 'main' ? item.el : (item.el as Group)));
+        this.ctx.apply(deleteElement(src, item.kind === 'net' ? { line: item.el.line! } : item.kind === 'feed' || item.kind === 'main' ? item.el : (item.el as Group)));
         this.ctx.toast(`${what} gelöscht`, true);
         return;
       }
@@ -706,7 +747,7 @@ export class FormView {
         return;
       }
       case 'add-rcd': {
-        const r = appendGroup(src, ['rcd 40A 30mA typ A 4p:', '  ' + newCircuit('ls', suggestPhase(plan))], plan.lastLine);
+        const r = appendGroup(src, [netOf(plan).phases === 1 ? 'rcd 40A 30mA typ A 2p:' : 'rcd 40A 30mA typ A 4p:', '  ' + newCircuit('ls', suggestPhase(plan))], plan.lastLine);
         go(r, r.line! + 1);
         return;
       }
@@ -732,9 +773,16 @@ export class FormView {
         this.ctx.apply(r);
         return;
       }
+      case 'add-net': {
+        const cur = netOf(plan);
+        const r = setNet(src, plan, { form: cur.form, phases: cur.phases, earthResistance: cur.earthResistance });
+        this.openLine = r.line;
+        this.ctx.apply(r);
+        return;
+      }
       case 'add-main': {
         const after = plan.feed && !plan.feed.derived ? plan.feed.line : feedInsertPoint(plan);
-        const r = insertLines(src, after, ['hauptschalter 63A 3p']);
+        const r = insertLines(src, after, [netOf(plan).phases === 1 ? 'hauptschalter 63A 2p' : 'hauptschalter 63A 3p']);
         this.openLine = r.line;
         this.ctx.apply(r);
         return;

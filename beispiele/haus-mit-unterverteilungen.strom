@@ -11,6 +11,7 @@ datum 03.12.2026
 verlegeart C
 
 verteiler "HV Keller"
+netz TN-C-S 3p
 zuleitung NYY-J 5x16 von "Zählerschrank" 50A
 hauptschalter 63A 3p
 üss typ 1+2

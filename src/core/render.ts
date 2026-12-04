@@ -9,6 +9,7 @@
 import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType } from './model';
 import type { Circuit, Group, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
+import { netLabel, netOf } from './net';
 import { sheet, Svg, SHEET_MARGIN, SHEET_RATIO, TITLE_GAP, TITLE_H, textWidth, titleTop as sheetTitleTop, wrap } from './svg';
 import type { SheetInfo } from './svg';
 
@@ -365,7 +366,15 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
     s.line(FEED_X, Y_BUS, busRight, Y_BUS, ' stroke-width="3"');
     if (pageIndex === 0) s.raw(`<circle cx="${FEED_X}" cy="${Y_BUS}" r="2.5" fill="black"/>`);
     else s.text(FEED_X - 6, Y_BUS + 4, `von Blatt ${links.busFrom}`, { size: 9, anchor: 'end' });
-    s.text(FEED_X + 12, Y_BUS - 8, '3/N/PE ~ 400/230 V 50 Hz', { size: 9 });
+    const net = netOf(plan);
+    const busLabel = `${net.form}  ${netLabel(net)}`;
+    s.text(FEED_X + 12, Y_BUS - 8, busLabel, { size: 9 });
+    marks.push(FEED_X + 12 + textWidth(busLabel, 9));
+    if (pageIndex === 0 && net.form === 'TT') {
+      const earth = `PE über Anlagenerder${net.earthResistance !== undefined ? ` (RA = ${formatNumber(net.earthResistance)} Ω)` : ''}`;
+      s.text(FEED_X + 12, Y_BUS - 20, earth, { size: 9 });
+      marks.push(FEED_X + 12 + textWidth(earth, 9));
+    }
   }
 
   // Rechte Kante des Spaltenrasters und des gesamten Inhalts (inkl. Beschriftung neben RCD/ÜSS und Verweisen)

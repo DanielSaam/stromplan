@@ -15,6 +15,7 @@ export { circuitList, billOfMaterials, spaceRequirement, devices, railLayout, TE
 export type { Device, Rail } from './lists';
 export * from './serialize';
 export * from './edit';
+export { netOf, netLabel, netSummary, feedConductors, NETZFORM_INFO, DEFAULT_NET } from './net';
 
 export interface CompileResult {
   /** Erster Verteiler */

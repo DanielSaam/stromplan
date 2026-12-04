@@ -49,6 +49,7 @@ gilt für beide Ansichten.
 projekt "Einfamilienhaus Muster"
 verteiler "UV Erdgeschoss"
 
+netz TN-C-S 3p
 zuleitung NYM-J 5x10 von "Zählerschrank" 35A
 hauptschalter 63A 3p
 üss typ 2
@@ -113,6 +114,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
+| `netz` | `netz TN-C-S 3p`, `netz TT 1p erder 30Ω` (Netzform und Versorgung des Verteilers, siehe unten) |
 | `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung) |
 | `hauptschalter` | `hauptschalter 63A 3p` |
 | `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
@@ -139,6 +141,26 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `wallbox` | Ladepunkt (wird auch an „Wallbox“, „Ladestation“ … im Namen erkannt) |
 | `dc-erkennung` | Wallbox mit eingebauter 6-mA-DC-Fehlerstromerkennung |
 | `nach "UV OG"` | Abgang versorgt diesen Verteiler (siehe unten) |
+
+### Netzform
+
+`netz` legt fest, wie der Verteiler versorgt wird. Davon hängen die nötigen Adern der Zuleitung,
+die Netzangabe im Plan und mehrere Prüfungen ab.
+
+| Angabe | Bedeutung |
+|---|---|
+| `TN-C-S`, `TN-S`, `TN-C`, `TT`, `IT` | Netzform |
+| `3p` / `drehstrom` / `400V` | Drehstrom 3/N/PE ~ 400/230 V (Vorgabe) |
+| `1p` / `wechselstrom` / `230V` | Wechselstrom 1/N/PE ~ 230 V |
+| `erder 30Ω` | Erdungswiderstand RA des Anlagenerders (nur TT) |
+
+Nötige Adern der Zuleitung: TN-S/TN-C-S 5 bzw. 3 (mit N und PE), TN-C 4 bzw. 2 (PEN),
+TT 4 bzw. 2 (der PE kommt vom Anlagenerder, z.B. `zuleitung NYY-J 2x6` bei `netz TT 1p`).
+
+- Ohne Angabe gilt TN-C-S 3p (mit Hinweis).
+- Ein Unterverteiler übernimmt das Netz des versorgenden Verteilers: nach der PEN-Aufteilung wird
+  aus TN-C-S ein TN-S, ein einphasiger Abgang ergibt Wechselstrom. Eine eigene `netz`-Zeile wird
+  gegen den Abgang geprüft (z.B. kein TN-C hinter TN-S, kein Drehstrom an einem 1p-Abgang).
 
 ### Mehrere Verteiler
 
@@ -176,7 +198,10 @@ rcd 40A 30mA typ A 4p:
 |---|---|
 | Fehler | Unbekannte Schlüsselwörter/Angaben, doppelte BMK, Einrückung ohne RCD |
 | Fehler | Nennstrom des LS größer als Strombelastbarkeit Iz der Leitung (je Verlegeart) |
-| Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4) |
+| Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4; Zuleitung je nach Netzform) |
+| Fehler | TT: RA · IΔn > 50 V (DIN VDE 0100-410); TN-C: RCD am PEN, PEN unter 10 mm² |
+| Fehler | Einphasige Versorgung: Stromkreis auf L2/L3 oder Drehstromkreis |
+| Warnung | TT: Stromkreis ohne RCD (ein LS allein schaltet bei Körperschluss meist nicht ab) |
 | Fehler | Zuleitung zu hoch abgesichert |
 | Fehler | 2-poliger RCD mit Stromkreisen auf verschiedenen Phasen oder mit Drehstromkreis |
 | Warnung | Stromkreis ohne RCD ≤ 30 mA (DIN VDE 0100-410), außer mit `ohne-rcd` |
@@ -184,7 +209,7 @@ rcd 40A 30mA typ A 4p:
 | Warnung | RCD Typ AC (in Deutschland nicht zulässig, DIN VDE 0100-530) |
 | Warnung | Spannungsfall im Endstromkreis über 3 % (DIN 18015-1) |
 | Warnung | Angegebene Leistung größer als Nennstrom; LS größer als RCD; Hauptschalter kleiner als Vorsicherung |
-| Hinweis | Kein ÜSS, Phase oder Leitung fehlt, Schieflast über 4,6 kVA (VDE-AR-N 4100) |
+| Hinweis | Kein ÜSS, Phase oder Leitung fehlt, Schieflast über 4,6 kVA (VDE-AR-N 4100), Netzform oder RA fehlt |
 
 Rechengrundlagen:
 

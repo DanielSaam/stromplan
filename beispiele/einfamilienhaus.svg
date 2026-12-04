@@ -205,7 +205,7 @@
 <text stroke="none" x="140" y="124" font-size="9">Hauptschalter 63A 3p</text>
 <line x1="126" y1="180" x2="1092" y2="180" stroke-width="3"/>
 <circle cx="126" cy="180" r="2.5" fill="black"/>
-<text stroke="none" x="138" y="172" font-size="9">3/N/PE ~ 400/230 V 50 Hz</text>
+<text stroke="none" x="138" y="172" font-size="9">TN-C-S  3/N/PE ~ 400/230 V 50 Hz</text>
 <g stroke-width="0.6">
 <line x1="10" y1="455" x2="1130" y2="455"/>
 <line x1="10" y1="475" x2="1130" y2="475"/>

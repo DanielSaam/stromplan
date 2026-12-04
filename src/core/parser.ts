@@ -5,8 +5,9 @@
 //   B16 → Charakteristik + Nennstrom, 40A → Nennstrom, 30mA → Fehlerstrom, L1 → Phase,
 //   3p → Polzahl, NYM-J 3x2,5 → Leitung, 18m → Länge, 2kW → Leistung, -F3 → BMK, "…" → Bezeichnung
 
-import { allCircuits, DEFAULT_COLUMNS_PER_SHEET, formatNumber, PHASES } from './model';
-import type { Cable, Circuit, Diagnostic, Group, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from './model';
+import { allCircuits, DEFAULT_COLUMNS_PER_SHEET, formatNumber, NETZFORMEN, PHASES } from './model';
+import type { Cable, Circuit, Diagnostic, Group, Phase, Plan, Rcd, RcdType, Spd, Verlegeart, Net, Netzform } from './model';
+import { DEFAULT_NET, inheritNet, netTransition } from './net';
 
 export interface ParseResult {
   /** Erster Verteiler (bei Dateien mit nur einem Verteiler: der ganze Plan) */
@@ -261,7 +262,7 @@ export function parse(source: string): ParseResult {
     if (text.endsWith(':')) text = text.slice(0, -1).trimEnd();
     const tokens = tokenize(text);
     const keyword = tokens.shift()!.text.toLowerCase();
-    const rawArgs = ['datum', 'verlegeart', 'kreise'].includes(keyword);
+    const rawArgs = ['datum', 'verlegeart', 'kreise', 'netz'].includes(keyword);
     const a = rawArgs ? parseAttrs([], line, diags) : parseAttrs(tokens, line, diags);
 
     const indented = currentRcd !== undefined && indent > rcdIndent;
@@ -345,6 +346,10 @@ export function parse(source: string): ParseResult {
         }
         break;
       }
+      case 'netz':
+        if (plan.net) diags.push({ severity: 'fehler', line, message: `Netz ist für diesen Verteiler bereits angegeben (Zeile ${plan.net.line})` });
+        plan.net = parseNet(tokens.map((t) => t.text), line, diags);
+        break;
       case 'zuleitung':
         warnUnused(a, line, diags, ['cable', 'source', 'currents', 'strings'], keyword);
         if (plan.feed) diags.push({ severity: 'fehler', line, message: 'Zuleitung ist bereits angegeben' });
@@ -423,7 +428,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
         });
     }
   });
@@ -504,6 +509,8 @@ function link(plans: Plan[], diags: Diagnostic[]) {
       diags.push({ severity: 'warnung', line: f.line, message: `Vorsicherung ${formatNumber(f.fuse)} A passt nicht zum Abgang ${label} (${formatNumber(c.ratedCurrent)} A)` });
     }
   }
+  resolveNets(plans, diags);
+
   // Leistung je Phase der versorgten Verteiler, von unten nach oben
   const done = new Map<Plan, [number, number, number]>();
   const loadsOf = (p: Plan): [number, number, number] => {
@@ -525,6 +532,64 @@ function link(plans: Plan[], diags: Diagnostic[]) {
     return sum;
   };
   plans.forEach(loadsOf);
+}
+
+/**
+ * Liest `netz TT 1p erder 30Ω`. Reihenfolge egal; Netzform ist Pflicht, ohne Phasenangabe gilt Drehstrom.
+ * Auch: `3p`/`1p`, `drehstrom`/`wechselstrom`, `400V`/`230V`, `ra 30Ω`, `30ohm`.
+ */
+function parseNet(words: string[], line: number, diags: Diagnostic[]): Net {
+  let form: Netzform | undefined;
+  let phases: 1 | 3 | undefined;
+  let earthResistance: number | undefined;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const lower = w.toLowerCase();
+    const f = NETZFORMEN.find((x) => x.toLowerCase() === lower);
+    let m: RegExpMatchArray | null;
+    if (f) form = f;
+    else if (/^(3p|drehstrom|dreiphasig|400v|400\/230v)$/.test(lower)) phases = 3;
+    else if (/^(1p|1p\+n|wechselstrom|einphasig|230v)$/.test(lower)) phases = 1;
+    else if ((lower === 'erder' || lower === 'ra') && words[i + 1]) {
+      const v = words[++i].match(/^(\d+(?:[.,]\d+)?)\s*(?:Ω|ohm)?$/i);
+      if (v) earthResistance = num(v[1]);
+      else diags.push({ severity: 'fehler', line, message: `Erdungswiderstand „${words[i]}“ nicht lesbar, z.B. erder 30Ω` });
+    } else if ((m = w.match(/^(\d+(?:[.,]\d+)?)\s*(?:Ω|ohm)$/i))) earthResistance = num(m[1]);
+    else diags.push({ severity: 'fehler', line, message: `Unbekannte Angabe „${w}“ beim Netz (möglich: ${NETZFORMEN.join(', ')}, 3p, 1p, erder 30Ω)` });
+  }
+  if (!form) diags.push({ severity: 'fehler', line, message: `Netzform fehlt, z.B. netz TN-C-S 3p oder netz TT 1p (möglich: ${NETZFORMEN.join(', ')})` });
+  if (earthResistance !== undefined && form && form !== 'TT') {
+    diags.push({ severity: 'hinweis', line, message: 'Der Erdungswiderstand wird nur im TT-Netz ausgewertet' });
+  }
+  return { form: form ?? DEFAULT_NET.form, phases: phases ?? 3, earthResistance, line, source: 'angegeben' };
+}
+
+/** Netz jedes Verteilers: angegeben, vom versorgenden Abgang übernommen oder angenommen. */
+function resolveNets(plans: Plan[], diags: Diagnostic[]) {
+  const resolving = new Set<Plan>();
+  const resolve = (p: Plan): Net => {
+    if (p.net && p.net.source !== 'angegeben') return p.net;
+    const up = p.supply && !resolving.has(p) ? (resolving.add(p), resolve(plans[p.supply.plan])) : undefined;
+    if (p.net) {
+      if (up && p.supply) {
+        const c = p.supply.circuit;
+        const label = `${plans[p.supply.plan].title ?? ''} ${c.bmk}`.trim();
+        if (p.net.phases === 3 && (up.phases === 1 || !c.threePhase)) {
+          diags.push({ severity: 'fehler', line: p.net.line, message: `Drehstrom angegeben, aber der Abgang ${label} liefert nur Wechselstrom (1 Phase)` });
+        }
+        const t = netTransition(up.form, p.net.form);
+        if (t === 'fehler') {
+          diags.push({ severity: 'fehler', line: p.net.line, message: `${p.net.form} hinter ${up.form}: ein einmal in N und PE aufgeteilter PEN darf nicht wieder zusammengeführt werden` });
+        } else if (t === 'warnung') {
+          diags.push({ severity: 'warnung', line: p.net.line, message: `Netzform ${p.net.form} weicht vom versorgenden Verteiler (${up.form}) ab. Bewusst so geplant, z.B. Nebengebäude mit eigenem Erder?` });
+        }
+      }
+      return p.net;
+    }
+    p.net = up && p.supply ? inheritNet(up, p.supply.circuit.threePhase) : { ...DEFAULT_NET };
+    return p.net;
+  };
+  plans.forEach(resolve);
 }
 
 /** Verteiler, zu dem eine Zeile gehört (Projektangaben: der erste). */

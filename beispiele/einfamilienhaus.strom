@@ -10,6 +10,7 @@ firma "Elektro Muster GmbH"
 datum 03.12.2026
 verlegeart C
 
+netz TN-C-S 3p
 zuleitung NYM-J 5x10 von "Zählerschrank" 35A
 hauptschalter 63A 3p
 üss typ 2
