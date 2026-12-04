@@ -144,5 +144,5 @@ export function planName(project?: string, distributor?: string): string {
 
 /** Dateiname ohne Endung, nur Buchstaben, Ziffern, _ und - */
 export function fileBaseName(name: string): string {
-  return name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'stromplan';
+  return name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'Stromplan';
 }

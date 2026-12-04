@@ -186,7 +186,7 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
     s.text(blattX + 6, top + 72, no, { size: 12, bold: true });
   }
   s.raw('</g>');
-  s.text(SHEET_MARGIN, height - SHEET_MARGIN, `${info.kind} · erstellt mit stromplan`, { size: 8 });
+  s.text(SHEET_MARGIN, height - SHEET_MARGIN, `${info.kind} · erstellt mit Stromplan`, { size: 8 });
 
   const mm = (u: number) => `${Math.round((u / UNITS_PER_MM) * 100) / 100}mm`;
   const size = info.physical ? `width="${mm(width)}" height="${mm(height)}"` : `width="${width}" height="${height}"`;

@@ -1,4 +1,4 @@
-# stromplan
+# Stromplan
 
 Verteilerpläne für die Hausinstallation **aus Text erzeugen und automatisch prüfen**:
 Zuleitung, Hauptschalter, Überspannungsschutz, RCD, RCBO (FI/LS) und LS.
@@ -263,7 +263,7 @@ Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
 ## Unterwegs: Handy und Tablet
 
-stromplan ist eine installierbare Web-App (PWA). Einmal mit Netz im Browser öffnen (Chrome auf
+Stromplan ist eine installierbare Web-App (PWA). Einmal mit Netz im Browser öffnen (Chrome auf
 Android), dann im Menü ⋮ „App installieren“ bzw. „Zum Startbildschirm hinzufügen“ wählen. Danach
 startet sie wie eine App vom Homescreen und läuft **auch ohne Netz**: Ein Service Worker hält alle
 Dateien im Gerät, der Plan selbst liegt im Speicher des Browsers. Nach einem Update auf dem Server

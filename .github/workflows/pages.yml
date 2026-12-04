@@ -1,4 +1,4 @@
-# Baut stromplan und veröffentlicht es auf GitHub Pages (https://<login>.github.io/<repo>/).
+# Baut Stromplan und veröffentlicht es auf GitHub Pages (https://<login>.github.io/<repo>/).
 # Läuft nur auf GitHub (nicht im Gitea-Spiegel). Anleitung: README, „GitHub Pages“.
 name: GitHub Pages
 

@@ -1,6 +1,6 @@
 {
-  "name": "stromplan – Verteilerpläne",
-  "short_name": "stromplan",
+  "name": "Stromplan – Verteilerpläne",
+  "short_name": "Stromplan",
   "description": "Verteilerpläne (Hausinstallation) aus Text erzeugen und prüfen",
   "lang": "de",
   "start_url": "./",

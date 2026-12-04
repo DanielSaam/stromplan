@@ -96,6 +96,6 @@ describe('Namen', () => {
   });
   it('macht daraus einen Dateinamen', () => {
     expect(fileBaseName('Haus Muster – UV EG')).toBe('Haus_Muster_UV_EG');
-    expect(fileBaseName('???')).toBe('stromplan');
+    expect(fileBaseName('???')).toBe('Stromplan');
   });
 });

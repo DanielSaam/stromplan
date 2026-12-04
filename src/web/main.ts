@@ -377,7 +377,7 @@ function download(name: string, content: string, type: string) {
 }
 
 function fileBase() {
-  return fileBaseName(store.meta(currentId)?.name ?? 'stromplan');
+  return fileBaseName(store.meta(currentId)?.name ?? 'Stromplan');
 }
 
 /** Plan aus dem Gerät in den Editor laden; Rückgängig beginnt neu */
@@ -441,7 +441,7 @@ function saveFile() {
  * sonst lehnt der Browser mit NotAllowedError ab.
  */
 function sharePlan(id: string) {
-  const name = store.meta(id)?.name ?? 'stromplan';
+  const name = store.meta(id)?.name ?? 'Stromplan';
   const text = id === currentId ? source.value : (store.text(id) ?? '');
   const base = fileBaseName(name);
   const fallback = (why: string) => {
@@ -665,7 +665,7 @@ $('plan-list').addEventListener('click', async (ev) => {
 });
 
 // --- Von anderen Apps geteilte Datei empfangen ---------------------------------------------
-// Als installierte App erscheint stromplan im Teilen-Menü von Android. Der Service Worker legt
+// Als installierte App erscheint Stromplan im Teilen-Menü von Android. Der Service Worker legt
 // die Datei ab und leitet auf ?geteilt weiter; hier wird sie als neuer Plan geöffnet.
 async function importShared() {
   if (!new URLSearchParams(location.search).has('geteilt')) return;

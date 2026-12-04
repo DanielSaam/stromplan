@@ -1,5 +1,5 @@
 #!/bin/sh
-# Baut stromplan und kopiert das Ergebnis auf den Server.
+# Baut Stromplan und kopiert das Ergebnis auf den Server.
 # Aufruf:  npm run deploy -- benutzer@server:/pfad/zum/ordner/html
 # Beispiel: npm run deploy -- daniel@dansbude.org:/opt/stromplan/html
 set -eu
