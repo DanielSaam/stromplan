@@ -576,7 +576,7 @@ body[data-view='text'] .form-view {
 .ff.span2 {
   grid-column: span 2;
 }
-@media (max-width: 420px) {
+@media screen and (max-width: 420px) {
   .ff.span2 {
     grid-column: 1 / -1;
   }
@@ -965,7 +965,7 @@ button.link {
 
 /* --- Schmale Bildschirme (Handy, Tablet hochkant) ------------------------------------
    Bearbeiten und Plan einzeln, umgeschaltet über die Leiste unten (Daumen-Reichweite). */
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   main {
     grid-template-columns: 1fr;
   }
@@ -1051,7 +1051,7 @@ button.link {
 }
 
 /* Handy: Befehle hinter „☰ Menü“, damit oben Platz für den Plan bleibt */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .toolbar {
     position: relative;
     flex-wrap: nowrap;
@@ -1103,7 +1103,7 @@ button.link {
 }
 
 /* Finger statt Maus: größere Tippflächen */
-@media (pointer: coarse) {
+@media screen and (pointer: coarse) {
   button,
   .button {
     min-height: 40px;
@@ -1216,7 +1216,7 @@ button.danger {
   font-size: 12px;
   color: var(--muted);
 }
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .plan-switch {
     flex: 1;
     max-width: none;
@@ -1294,7 +1294,7 @@ button.link.danger {
   display: none;
 }
 /* Schmal: Auswahlliste statt Knöpfen, wenn es mehr als einen Verteiler gibt */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .fv-dist-select {
     display: block;
   }
