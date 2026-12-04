@@ -26,6 +26,7 @@ rcd 40A 30mA typ A 4p:
   ls B16 L2 "Steckdosen Wohnen"          NYM-J 3x2,5 25m
   ls B16 L3 "Steckdosen Flur/WC"         NYM-J 3x2,5 18m
   ls B10 L3 "Licht Flur/WC/Außen"        NYM-J 3x1,5 30m
+  sicherung gG 16A L1 D02 "Außensteckdosen Terrasse" NYY-J 3x2,5 15m
 
 rcbo B16 30mA typ A L1 "Bad"             NYM-J 3x2,5 12m
 rcbo B16 30mA typ A L2 "Waschmaschine"   NYM-J 3x2,5 10m 2,2kW

@@ -34,10 +34,12 @@ rcd 40A 30mA typ A 4p:
   ls B10 L3 "Licht EG"                   NYM-J 3x1,5 20m
 
 verteiler "UV Obergeschoss"
-hauptschalter 40A 3p
+# Neozed-Sicherungs-Lasttrennschalter statt Hauptschalter
+hauptsicherung gG 25A 3p D02
 
 rcd 40A 30mA typ A 4p:
   ls B16 L1 "Steckdosen Schlafen"        NYM-J 3x2,5 15m
   ls B16 L2 "Steckdosen Kinder"          NYM-J 3x2,5 18m
   ls B10 L3 "Licht OG"                   NYM-J 3x1,5 22m
+  sicherung gG 10A L1 D01 "Balkon"       NYM-J 3x1,5 12m
 rcbo B16 30mA typ A L2 "Bad"             NYM-J 3x2,5 10m 2kW

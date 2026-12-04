@@ -70,7 +70,9 @@ verlegeart C          <i># A1, A2, B1, B2, C, E (Standard: C)</i>
 verteiler "UV Erdgeschoss"
 
 <b>Einspeisung</b>
+netz TN-C-S 3p        <i># TN-S, TN-C, TT, IT; 3p / 1p; TT: erder 30Ω</i>
 zuleitung NYM-J 5x10 von "Zählerschrank" 35A
+hauptsicherung gG 35A 3p D02   <i># optional, auch LS: E40 3p</i>
 hauptschalter 63A 3p
 üss typ 2             <i># 1, 2, 1+2, 3</i>
 
@@ -79,10 +81,13 @@ rcd 40A 30mA typ A 4p:
   ls B16 L1 "Küche" NYM-J 3x2,5 14m 2kW
   ls B16 3p "Herd"  NYM-J 5x2,5
 rcbo B16 30mA typ A L3 "Bad" NYM-J 3x2,5
+sicherung gG 16A L1 D02 "Garten" NYY-J 3x2,5
 ls B10 L2 "Rauchmelder" NYM-J 3x1,5 ohne-rcd
 
 <b>Angaben</b> (Reihenfolge egal)
 B16 / C10 …    Charakteristik + Nennstrom
+gG 16A / gL16  Sicherung: Betriebsklasse + Nennstrom
+D02 / NH00     Bauform der Sicherung
 40A / 30mA     Bemessungsstrom / Fehlerstrom
 typ A|F|B|AC   RCD-Typ
 L1 L2 L3 / 3p  Phase / Drehstrom

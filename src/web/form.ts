@@ -15,6 +15,9 @@ import {
   fuseText,
   insertLines,
   mainSwitchLine,
+  mainFuseLine,
+  mainFuseText,
+  swapLines,
   moveCircuit,
   moveElement,
   NETZFORM_INFO,
@@ -32,7 +35,7 @@ import {
   suggestPhase,
 } from '../core/index';
 import { forget, remember, remembered } from './person';
-import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group, HeaderKey, MainSwitch, Net, Netzform, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from '../core/index';
+import type { Cable, Circuit, CompileResult, Diagnostic, EditResult, Feed, Group, HeaderKey, MainFuse, MainSwitch, Net, Netzform, Phase, Plan, Rcd, RcdType, Spd, Verlegeart } from '../core/index';
 
 export interface FormContext {
   result(): CompileResult;
@@ -52,6 +55,7 @@ type Item =
   | { kind: 'net'; el: Net }
   | { kind: 'feed'; el: Feed }
   | { kind: 'main'; el: MainSwitch }
+  | { kind: 'mainfuse'; el: MainFuse }
   | { kind: 'spd'; el: Spd }
   | { kind: 'rcd'; el: Rcd }
   | { kind: 'circuit'; el: Circuit; parent?: Rcd };
@@ -68,6 +72,8 @@ const NEW_DISTRIBUTOR = ['hauptschalter 40A 3p', '', 'rcd 40A 30mA typ A 4p:', '
 const FUSE_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 35, 40, 50, 63, 80, 100, 125, 160];
 const FUSE_CLASSES: [string, string][] = [['gG', 'gG'], ['gL', 'gL']];
 const FUSE_SIZE_OPTS: [string, string][] = [['', 'keine Angabe'], ...FUSE_SIZES.map((f): [string, string] => [f, f])];
+const MAIN_CHARS: [string, string][] = [['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'E (SLS)']];
+const MAIN_LS_CURRENTS = [16, 20, 25, 32, 35, 40, 50, 63, 80, 100];
 const LS_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
 const RCD_CURRENTS = [16, 25, 40, 63, 80, 100, 125];
 const MAIN_CURRENTS = [32, 40, 50, 63, 80, 100, 125];
@@ -264,6 +270,7 @@ export class FormView {
     if (plan.net?.source === 'angegeben' && plan.net.line) this.items.set(plan.net.line, { kind: 'net', el: plan.net });
     if (plan.feed && !plan.feed.derived) this.items.set(plan.feed.line, { kind: 'feed', el: plan.feed });
     if (plan.mainSwitch) this.items.set(plan.mainSwitch.line, { kind: 'main', el: plan.mainSwitch });
+    if (plan.mainFuse) this.items.set(plan.mainFuse.line, { kind: 'mainfuse', el: plan.mainFuse });
     for (const g of plan.groups) {
       if (g.kind === 'spd') this.items.set(g.line, { kind: 'spd', el: g });
       else if (g.kind === 'rcd') {
@@ -310,10 +317,21 @@ export class FormView {
       </div>`);
     } else if (plan.feed) h.push(this.row(plan.feed.line, 0, 'Zuleitung', '', [cableText(plan.feed.cable), plan.feed.source ? `von ${plan.feed.source}` : '', plan.feed.fuse ? `Vorsicherung ${fuseText(plan.feed)}` : ''], byLine, { del: true }));
     else h.push(`<button type="button" class="fv-add-inline" data-act="add-feed">+ Zuleitung</button>`);
+    // Hauptsicherung und Hauptschalter in Textreihenfolge (oben = näher an der Zuleitung)
+    const incoming: { line: number; html: (first: boolean, last: boolean) => string }[] = [];
+    const both = !!plan.mainSwitch && !!plan.mainFuse;
     if (plan.mainSwitch) {
       const m = plan.mainSwitch;
-      h.push(this.row(m.line, 0, `Hauptschalter ${n(m.ratedCurrent)} A`, m.bmk, [`${m.poles}-polig`], byLine, { del: true }));
-    } else h.push(`<button type="button" class="fv-add-inline" data-act="add-main">+ Hauptschalter</button>`);
+      incoming.push({ line: m.line, html: (first, last) => this.row(m.line, 0, `Hauptschalter ${n(m.ratedCurrent)} A`, m.bmk, [`${m.poles}-polig`], byLine, both ? { up: !first, down: !last, del: true } : { del: true }) });
+    }
+    if (plan.mainFuse) {
+      const f = plan.mainFuse;
+      incoming.push({ line: f.line, html: (first, last) => this.row(f.line, 0, `Hauptsicherung: ${mainFuseText(f)}`, f.bmk, [`${f.poles}-polig`], byLine, both ? { up: !first, down: !last, del: true } : { del: true }) });
+    }
+    incoming.sort((a, b) => a.line - b.line).forEach((d, i) => h.push(d.html(i === 0, i === incoming.length - 1)));
+    if (!plan.mainSwitch || !plan.mainFuse) {
+      h.push(`<div class="fv-addrow">${plan.mainFuse ? '' : '<button type="button" class="fv-add-inline" data-act="add-mainfuse">+ Hauptsicherung / LS</button>'}${plan.mainSwitch ? '' : '<button type="button" class="fv-add-inline" data-act="add-main">+ Hauptschalter</button>'}</div>`);
+    }
     h.push('</div>');
 
     h.push('<h3 class="fv-h">Schutzgeräte und Stromkreise</h3><div class="fv-list">');
@@ -486,6 +504,19 @@ export class FormView {
           field('Bauform', select('fsize', FUSE_SIZE_OPTS, f.fuseSize ?? ''));
         break;
       }
+      case 'mainfuse': {
+        const m = item.el;
+        const fuse = m.kind === 'sicherung';
+        body =
+          field('Art', seg('mfkind', line, [['sicherung', 'Schmelzsicherung'], ['ls', 'LS / SLS']], m.kind), 'span2') +
+          (fuse
+            ? field('Betriebsklasse', seg('char', line, FUSE_CLASSES, m.characteristic)) + field('Bauform', select('fsize', FUSE_SIZE_OPTS, m.fuseSize ?? ''))
+            : field('Charakteristik', seg('char', line, MAIN_CHARS, m.characteristic), 'span2')) +
+          field('Nennstrom', numSelect('current', fuse ? FUSE_CURRENTS : MAIN_LS_CURRENTS, m.ratedCurrent, 'A')) +
+          field('Polzahl', seg('poles', line, [['1', '1-polig'], ['3', '3-polig'], ['4', '4-polig']], String(m.poles))) +
+          bmkField(m.bmk, m.bmkExplicit);
+        break;
+      }
       case 'main': {
         const m = item.el;
         body = field('Nennstrom', numSelect('current', MAIN_CURRENTS, m.ratedCurrent, 'A')) + field('Polzahl', seg('poles', line, [['2', '2-polig'], ['3', '3-polig'], ['4', '4-polig']], String(m.poles))) + bmkField(m.bmk, m.bmkExplicit);
@@ -596,6 +627,24 @@ export class FormView {
       case 'feed': {
         const f: Omit<Feed, 'line'> = { cable: readCable(v), source: v.source.trim() || undefined, fuse: parseNum(v.fuse), fuseClass: v.fclass || undefined, fuseSize: v.fsize || undefined };
         this.deferApply(replaceLine(src, line, feedLine(f)), line);
+        break;
+      }
+      case 'mainfuse': {
+        const old = item.el;
+        const kind = v.mfkind === 'ls' ? 'ls' : 'sicherung';
+        // Beim Wechsel der Art passende Charakteristik vorgeben
+        const characteristic = kind === old.kind ? v.char : kind === 'ls' ? 'E' : 'gG';
+        const m: MainFuse = {
+          ...old,
+          kind,
+          characteristic,
+          ratedCurrent: Number(v.current),
+          poles: Number(v.poles),
+          polesExplicit: true,
+          fuseSize: kind === 'sicherung' ? v.fsize || undefined : undefined,
+          ...readBmk(v.bmk),
+        } as MainFuse;
+        this.deferApply(replaceLine(src, line, mainFuseLine(m)), line);
         break;
       }
       case 'main': {
@@ -738,7 +787,16 @@ export class FormView {
         return;
       case 'up':
       case 'down': {
-        if (!item || item.kind === 'feed' || item.kind === 'main') return;
+        if (!item || item.kind === 'feed' || item.kind === 'net') return;
+        if (item.kind === 'main' || item.kind === 'mainfuse') {
+          const other = item.kind === 'main' ? plan.mainFuse : plan.mainSwitch;
+          if (!other) return;
+          const r = swapLines(src, line, other.line);
+          this.openLine = this.openLine === line ? other.line : undefined;
+          this.focusAfterRender = { act, line: other.line };
+          this.ctx.apply(r, true);
+          return;
+        }
         const r = moveElement(src, plan, item.el as Group, act === 'up' ? -1 : 1);
         this.openLine = this.openLine === line ? r.line : undefined;
         this.focusAfterRender = { act, line: r.line };
@@ -748,10 +806,10 @@ export class FormView {
       case 'del': {
         if (!item) return;
         const label =
-          item.kind === 'net' ? 'Netzangabe' : item.kind === 'feed' ? 'Zuleitung' : item.kind === 'main' ? 'Hauptschalter' : item.kind === 'circuit' ? `${item.el.bmk}${item.el.name ? ' ' + item.el.name : ''}` : item.el.bmk;
+          item.kind === 'net' ? 'Netzangabe' : item.kind === 'feed' ? 'Zuleitung' : item.kind === 'main' ? 'Hauptschalter' : item.kind === 'mainfuse' ? 'Hauptsicherung' : item.kind === 'circuit' ? `${item.el.bmk}${item.el.name ? ' ' + item.el.name : ''}` : item.el.bmk;
         const what = item.kind === 'rcd' && item.el.children.length ? `${label} mit ${item.el.children.length} Stromkreis${item.el.children.length > 1 ? 'en' : ''}` : label;
         this.openLine = undefined;
-        this.ctx.apply(deleteElement(src, item.kind === 'net' ? { line: item.el.line! } : item.kind === 'feed' || item.kind === 'main' ? item.el : (item.el as Group)));
+        this.ctx.apply(deleteElement(src, item.kind === 'net' ? { line: item.el.line! } : item.kind === 'feed' || item.kind === 'main' || item.kind === 'mainfuse' ? item.el : (item.el as Group)));
         this.ctx.toast(`${what} gelöscht`, true);
         return;
       }
@@ -789,7 +847,8 @@ export class FormView {
         return;
       }
       case 'add-feed': {
-        const after = plan.mainSwitch ? plan.mainSwitch.line - 1 : feedInsertPoint(plan);
+        const firstIncoming = Math.min(plan.mainSwitch?.line ?? Infinity, plan.mainFuse?.line ?? Infinity);
+        const after = firstIncoming !== Infinity ? firstIncoming - 1 : feedInsertPoint(plan);
         const r = insertLines(src, after, ['zuleitung NYM-J 5x10 35A']);
         this.openLine = r.line;
         this.ctx.apply(r);
@@ -802,8 +861,20 @@ export class FormView {
         this.ctx.apply(r);
         return;
       }
+      case 'add-mainfuse': {
+        // vor den Hauptschalter, sonst ans Ende der Einspeisung
+        const after = plan.mainSwitch ? plan.mainSwitch.line - 1 : feedInsertPoint(plan);
+        // Nennstrom so wählen, dass die Vorsicherung selektiv bleibt (gG zu gG: Faktor 1,6)
+        const limit = plan.feed?.fuse !== undefined ? plan.feed.fuse / 1.6 : 35;
+        const current = [...FUSE_CURRENTS].reverse().find((c) => c <= limit) ?? FUSE_CURRENTS[0];
+        const r = insertLines(src, after, [`hauptsicherung gG ${current}A ${netOf(plan).phases === 1 ? '1p' : '3p'} D02`]);
+        this.openLine = r.line;
+        this.ctx.apply(r);
+        return;
+      }
       case 'add-main': {
-        const after = plan.feed && !plan.feed.derived ? plan.feed.line : feedInsertPoint(plan);
+        // hinter die Zuleitung bzw. eine vorhandene Hauptsicherung
+        const after = plan.mainFuse ? plan.mainFuse.line : plan.feed && !plan.feed.derived ? plan.feed.line : feedInsertPoint(plan);
         const r = insertLines(src, after, [netOf(plan).phases === 1 ? 'hauptschalter 63A 2p' : 'hauptschalter 63A 3p']);
         this.openLine = r.line;
         this.ctx.apply(r);

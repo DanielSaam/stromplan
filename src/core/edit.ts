@@ -116,7 +116,7 @@ export function setHeader(src: string, plan: Plan, key: HeaderKey, value: string
 /** Zeile, nach der Einspeisungs-Elemente (Zuleitung, Hauptschalter, ÜSS) eingefügt werden. */
 export function feedInsertPoint(plan: Plan): number {
   const own = plan.index === 0 ? Object.values(plan.headerLines) : [plan.line];
-  const candidates = [plan.mainSwitch?.line, plan.feed?.derived ? undefined : plan.feed?.line, ...own].filter((x): x is number => !!x);
+  const candidates = [plan.mainSwitch?.line, plan.mainFuse?.line, plan.feed?.derived ? undefined : plan.feed?.line, ...own].filter((x): x is number => !!x);
   const firstGroup = plan.groups[0]?.line;
   let after = candidates.length ? Math.max(...candidates) : 0;
   if (firstGroup !== undefined && after >= firstGroup) after = firstGroup - 1;
@@ -136,9 +136,16 @@ export function setNet(src: string, plan: Plan, net: Pick<Net, 'form' | 'phases'
   if (!net) return { source: src };
   const own = plan.index === 0 ? Object.values(plan.headerLines) : [plan.line];
   let after = Math.max(0, ...own.filter((x): x is number => !!x));
-  const firstElement = [plan.feed?.derived ? undefined : plan.feed?.line, plan.mainSwitch?.line, plan.groups[0]?.line].filter((x): x is number => !!x);
+  const firstElement = [plan.feed?.derived ? undefined : plan.feed?.line, plan.mainSwitch?.line, plan.mainFuse?.line, plan.groups[0]?.line].filter((x): x is number => !!x);
   if (firstElement.length && after >= Math.min(...firstElement)) after = Math.min(...firstElement) - 1;
   return insertLines(src, after, [netLine(net)]);
+}
+
+/** Vertauscht zwei einzelne Zeilen (z.B. Hauptsicherung und Hauptschalter in der Einspeisung). */
+export function swapLines(src: string, a: number, b: number): EditResult {
+  const lines = split(src);
+  [lines[a - 1], lines[b - 1]] = [lines[b - 1], lines[a - 1]];
+  return { source: lines.join('\n'), line: b };
 }
 
 /** Löscht ein Element; beim RCD samt seinen Stromkreisen. */
@@ -249,6 +256,7 @@ export function deleteDistributor(src: string, plans: Plan[], plan: Plan): EditR
   if (plan.line !== undefined) remove.add(plan.line);
   if (plan.feed && !plan.feed.derived) remove.add(plan.feed.line);
   if (plan.mainSwitch) remove.add(plan.mainSwitch.line);
+  if (plan.mainFuse) remove.add(plan.mainFuse.line);
   for (const g of plan.groups) {
     const [a, b] = blockRange(g);
     for (let l = a; l <= b; l++) remove.add(l);

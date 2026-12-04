@@ -1,7 +1,7 @@
 // Automatische Prüfungen. Sie ersetzen nicht die Prüfung durch eine Elektrofachkraft,
 // fangen aber typische Planungs- und Tippfehler ab.
 
-import { allCircuits, formatNumber, PHASES } from './model';
+import { allCircuits, formatNumber, mainFuseText, PHASES } from './model';
 import type { Circuit, Diagnostic, Phase, Plan, Verlegeart } from './model';
 import { feedConductors, netLabel, netOf } from './net';
 import { protectionLabel } from './lists';
@@ -100,7 +100,7 @@ function a(n: number) {
 export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
   const d: Diagnostic[] = [];
   const circuits = allCircuits(plan);
-  const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity);
+  const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity, plan.mainFuse?.ratedCurrent ?? Infinity);
   const net = netOf(plan);
 
   // --- Einspeisung -----------------------------------------------------------
@@ -189,12 +189,41 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
       if (g.kind === 'rcd' && g.poles === 4) d.push({ severity: 'hinweis', line: g.line, message: `${g.bmk}: Einphasige Einspeisung: ein 2-poliger RCD genügt` });
     }
   }
-  if (plan.mainSwitch && plan.feed?.fuse && plan.mainSwitch.ratedCurrent < plan.feed.fuse) {
+  // Hauptschalter: geschützt durch die kleinere von Vorsicherung und Hauptsicherung (in Reihe)
+  const switchProtection = Math.min(plan.feed?.fuse ?? Infinity, plan.mainFuse?.ratedCurrent ?? Infinity);
+  if (plan.mainSwitch && switchProtection !== Infinity && plan.mainSwitch.ratedCurrent < switchProtection) {
+    const by = plan.mainFuse && plan.mainFuse.ratedCurrent === switchProtection ? `die Hauptsicherung ${plan.mainFuse.bmk}` : 'die Vorsicherung';
     d.push({
       severity: 'warnung',
       line: plan.mainSwitch.line,
-      message: `Hauptschalter (${a(plan.mainSwitch.ratedCurrent)}) ist kleiner als die Vorsicherung (${a(plan.feed.fuse)}) und damit nicht gegen Überlast geschützt`,
+      message: `Hauptschalter (${a(plan.mainSwitch.ratedCurrent)}) ist kleiner als ${by} (${a(switchProtection)}) und damit nicht gegen Überlast geschützt`,
     });
+  }
+  if (plan.mainFuse) {
+    const mf = plan.mainFuse;
+    const what = `${mf.bmk} ${mainFuseText(mf)}`;
+    if (plan.feed?.fuse !== undefined && mf.ratedCurrent >= plan.feed.fuse) {
+      d.push({
+        severity: 'hinweis',
+        line: mf.line,
+        message: `${what}: nicht kleiner als die Vorsicherung (${a(plan.feed.fuse)}); bei einem Fehler löst womöglich die Vorsicherung mit aus (Selektivität prüfen)`,
+      });
+    }
+    if (plan.feed?.cable) {
+      const iz = ampacity(plan.feed.cable.crossSection, plan.verlegeart, net.phases === 3 ? 3 : 2);
+      if (plan.feed.fuse === undefined && iz !== undefined && mf.ratedCurrent > iz) {
+        d.push({ severity: 'hinweis', line: mf.line, message: `${what}: größer als die Belastbarkeit der Zuleitung (Iz = ${a(iz)}); die Zuleitung muss von der Vorsicherung geschützt sein` });
+      }
+    }
+    if (net.phases === 3 && mf.poles < 3) {
+      d.push({ severity: 'fehler', line: mf.line, message: `${what}: ${mf.poles}-polig, der Verteiler wird aber mit Drehstrom versorgt (3p)` });
+    }
+    if (net.phases === 1 && mf.poles > 2) {
+      d.push({ severity: 'hinweis', line: mf.line, message: `${what}: Einphasige Einspeisung: 1-polig (bzw. 1+N) genügt` });
+    }
+    if (net.form === 'TN-C' && mf.poles === 4) {
+      d.push({ severity: 'fehler', line: mf.line, message: `${what}: Im TN-C-Netz darf der PEN nicht geschaltet werden` });
+    }
   }
   // ÜSS: in einem versorgten Verteiler genügt einer weiter vorne, solange die Leitung bis dort nicht länger als 10 m ist
   let upstreamSpd: { plan: Plan; length: number } | undefined;

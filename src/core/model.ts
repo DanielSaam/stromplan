@@ -60,6 +60,33 @@ export interface MainSwitch {
   line: number;
 }
 
+/**
+ * Überstromschutz in der Einspeisung des Verteilers (`hauptsicherung`): Schmelzsicherung (gG/gL)
+ * oder LS bzw. selektiver Hauptleitungsschutzschalter (SLS, Charakteristik E). Kann zusätzlich zum
+ * Hauptschalter oder statt ihm stehen; die Reihenfolge im Text ist die Reihenfolge in der Zuleitung.
+ */
+export interface MainFuse {
+  kind: 'ls' | 'sicherung';
+  bmk: string;
+  bmkExplicit?: boolean;
+  /** gG, gL oder B, C, D, E, K, Z */
+  characteristic: string;
+  ratedCurrent: number;
+  poles: number;
+  /** Polzahl steht im Text (sonst aus dem Netz: 1 bei Wechselstrom, 3 bei Drehstrom) */
+  polesExplicit?: boolean;
+  /** Bauform der Sicherung (D02, NH00 …) */
+  fuseSize?: string;
+  line: number;
+}
+
+/** Hauptsicherung als Text, z.B. „Sicherung gG 35 A“ oder „LS E40“ */
+export function mainFuseText(m: MainFuse): string {
+  return m.kind === 'sicherung'
+    ? `Sicherung ${m.characteristic} ${formatNumber(m.ratedCurrent)} A${m.fuseSize ? ' ' + m.fuseSize : ''}`
+    : `${m.characteristic === 'E' ? 'SLS' : 'LS'} ${m.characteristic}${formatNumber(m.ratedCurrent)}`;
+}
+
 export interface Spd {
   kind: 'spd';
   bmk: string;
@@ -164,6 +191,8 @@ export interface Plan {
   /** Netz (immer gesetzt nach parse(); ohne Angabe übernommen oder angenommen) */
   net?: Net;
   mainSwitch?: MainSwitch;
+  /** Sicherung oder LS in der Einspeisung (vor oder statt dem Hauptschalter) */
+  mainFuse?: MainFuse;
   groups: Group[];
   /** Höchstzahl an Abgängen je Planblatt (`kreise je blatt 12`); ohne Angabe gilt der Standardwert */
   columnsPerSheet?: number;

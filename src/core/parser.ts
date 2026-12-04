@@ -30,7 +30,7 @@ const RCD_TYPES: Record<string, RcdType> = { ac: 'AC', a: 'A', f: 'F', b: 'B', '
 const FLAGS = ['ohne-rcd', 'wallbox', 'dc-erkennung'];
 
 const RE_NUM = '(\\d+(?:[.,]\\d+)?)';
-const RE_CHAR = new RegExp(`^([BCDKZ])${RE_NUM}A?$`, 'i');
+const RE_CHAR = new RegExp(`^([BCDEKZ])${RE_NUM}A?$`, 'i');
 const RE_FUSE_CLASS = new RegExp(`^(g[GL])(?:${RE_NUM}A?)?$`, 'i');
 const RE_FUSE_SIZE = /^(D0[123]|DIII|DII|NH000|NH00|NH0|NH[123])$/i;
 const RE_AMP = new RegExp(`^${RE_NUM}A$`, 'i');
@@ -397,6 +397,33 @@ export function parse(source: string): ParseResult {
           line,
         };
         break;
+      case 'hauptsicherung':
+      case 'haupt-ls':
+      case 'sls': {
+        warnUnused(a, line, diags, ['characteristic', 'fuseSize', 'currents', 'poles', 'bmk'], keyword);
+        if (plan.mainFuse) diags.push({ severity: 'fehler', line, message: `Hauptsicherung ist bereits angegeben (Zeile ${plan.mainFuse.line})` });
+        let ch = a.characteristic ?? (keyword === 'sls' ? 'E' : undefined);
+        const isLs = ch !== undefined && !ch.startsWith('g');
+        if (!ch) {
+          ch = 'gG';
+          diags.push({ severity: 'hinweis', line, message: 'Art nicht angegeben, angenommen wird eine Sicherung gG (z.B. gG 35A, oder C40 für einen LS)' });
+        }
+        if (isLs && a.fuseSize) diags.push({ severity: 'warnung', line, message: `Bauform ${a.fuseSize} gilt nur für Sicherungen und wird ignoriert` });
+        const current = a.current ?? a.currents[0];
+        if (current === undefined) diags.push({ severity: 'fehler', line, message: 'Nennstrom fehlt (z.B. gG 35A oder E40)' });
+        plan.mainFuse = {
+          kind: isLs ? 'ls' : 'sicherung',
+          bmk: a.bmk ?? '',
+          bmkExplicit: a.bmk !== undefined,
+          characteristic: ch,
+          ratedCurrent: current ?? 0,
+          poles: a.poles ?? 3,
+          polesExplicit: a.poles !== undefined,
+          ...(!isLs && a.fuseSize ? { fuseSize: a.fuseSize } : {}),
+          line,
+        };
+        break;
+      }
       case 'hauptschalter':
         warnUnused(a, line, diags, ['currents', 'poles', 'bmk'], keyword);
         if (plan.mainSwitch) diags.push({ severity: 'fehler', line, message: 'Hauptschalter ist bereits angegeben' });
@@ -471,7 +498,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptschalter, üss, rcd, ls, rcbo, sicherung)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptsicherung, hauptschalter, üss, rcd, ls, rcbo, sicherung)`,
         });
     }
   });
@@ -553,6 +580,7 @@ function link(plans: Plan[], diags: Diagnostic[]) {
     }
   }
   resolveNets(plans, diags);
+  for (const p of plans) if (p.mainFuse && !p.mainFuse.polesExplicit && p.net?.phases === 1) p.mainFuse.poles = 1;
 
   // Leistung je Phase der versorgten Verteiler, von unten nach oben
   const done = new Map<Plan, [number, number, number]>();
@@ -647,6 +675,10 @@ function assignBmk(plan: Plan, diags: Diagnostic[]) {
   if (plan.mainSwitch) {
     const ms = plan.mainSwitch;
     items.push({ bmk: ms.bmk, prefix: 'Q', line: ms.line, set: (b) => (ms.bmk = b) });
+  }
+  if (plan.mainFuse) {
+    const mf = plan.mainFuse;
+    items.push({ bmk: mf.bmk, prefix: 'F', line: mf.line, set: (b) => (mf.bmk = b) });
   }
   for (const g of plan.groups) {
     items.push({ bmk: g.bmk, prefix: 'F', line: g.line, set: (b) => (g.bmk = b) });

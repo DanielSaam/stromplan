@@ -6,7 +6,7 @@
 // Damit die Schrift im Ausdruck lesbar bleibt, stehen höchstens `kreise je blatt` Abgänge (Standard 14)
 // auf einem Blatt; weitere Gruppen laufen auf Folgeblätter mit Verweisen an Sammel- und Unterschiene.
 
-import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType, fuseText } from './model';
+import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType, fuseText, mainFuseText } from './model';
 import type { Circuit, Group, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
 import { netLabel, netOf } from './net';
@@ -133,7 +133,7 @@ function drawCircuit(s: Svg, c: Circuit, x: number, fromY: number) {
   }
   s.line(x, bottom, x, Y_TAB);
   if (c.cable) strokes(s, x, (bottom + Y_TAB) / 2, Math.min(c.cable.cores, 5));
-  s.text(x + 6, Y_L2 + 4, c.bmk, { size: 9 });
+  s.text(x + (c.kind === 'sicherung' ? 9 : 6), Y_L2 + 4, c.bmk, { size: 9 });
 }
 
 /** Beschriftung rechts neben RCD/ÜSS (BMK fett, darunter zwei Zeilen); gibt die rechte Kante zurück. */
@@ -344,7 +344,39 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
   // Einspeisung (nur auf Blatt 1)
   const feed = plan.feed;
   if (pageIndex === 0) {
-    s.line(FEED_X, Y_FEED_TOP, FEED_X, plan.mainSwitch ? Y_MS - 25 : Y_BUS);
+    // Geräte in der Einspeisung in Textreihenfolge (oben = näher an der Zuleitung)
+    const incoming: { line: number; draw: (y: number) => void }[] = [];
+    if (plan.mainSwitch) {
+      const ms = plan.mainSwitch;
+      incoming.push({
+        line: ms.line,
+        draw: (y) => {
+          contact(s, FEED_X, y, 'switch');
+          s.text(FEED_X + 14, y + 2, ms.bmk, { size: 10, bold: true });
+          s.text(FEED_X + 14, y + 14, `Hauptschalter ${formatNumber(ms.ratedCurrent)}A ${ms.poles}p`, { size: 9 });
+        },
+      });
+    }
+    if (plan.mainFuse) {
+      const mf = plan.mainFuse;
+      incoming.push({
+        line: mf.line,
+        draw: (y) => {
+          if (mf.kind === 'sicherung') fuseSymbol(s, FEED_X, y);
+          else contact(s, FEED_X, y, 'ls');
+          s.text(FEED_X + 14, y + 2, mf.bmk, { size: 10, bold: true });
+          s.text(FEED_X + 14, y + 14, `${mainFuseText(mf)} ${mf.poles}p`, { size: 9 });
+          marks.push(FEED_X + 14 + textWidth(`${mainFuseText(mf)} ${mf.poles}p`, 9));
+        },
+      });
+    }
+    incoming.sort((a, b) => a.line - b.line);
+    const ys = incoming.length === 2 ? [Y_MS - 15, Y_MS + 35] : [Y_MS];
+    s.line(FEED_X, Y_FEED_TOP, FEED_X, incoming.length ? ys[0] - 25 : Y_BUS);
+    incoming.forEach((d, i) => {
+      d.draw(ys[i]);
+      s.line(FEED_X, ys[i] + 25, FEED_X, i + 1 < incoming.length ? ys[i + 1] - 25 : Y_BUS);
+    });
     if (feed?.cable) strokes(s, FEED_X, Y_FEED_TOP + 25, Math.min(feed.cable.cores, 5));
     const feedText: string[] = [];
     if (feed?.cable) feedText.push(`${feed.cable.type ? feed.cable.type + ' ' : ''}${feed.cable.cores}x${formatNumber(feed.cable.crossSection)}`);
@@ -353,12 +385,6 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
     if (feed?.fuse) feedText.push(`Vorsicherung ${fuseText(feed)}`);
     s.text(FEED_X + 12, Y_FEED_TOP - 6, 'Zuleitung', { size: 10, bold: true });
     feedText.forEach((t, i) => s.text(FEED_X + 12, Y_FEED_TOP + 8 + i * 12, t, { size: 9 }));
-    if (plan.mainSwitch) {
-      contact(s, FEED_X, Y_MS, 'switch');
-      s.line(FEED_X, Y_MS + 25, FEED_X, Y_BUS);
-      s.text(FEED_X + 14, Y_MS + 2, plan.mainSwitch.bmk, { size: 10, bold: true });
-      s.text(FEED_X + 14, Y_MS + 14, `Hauptschalter ${formatNumber(plan.mainSwitch.ratedCurrent)}A ${plan.mainSwitch.poles}p`, { size: 9 });
-    }
   }
 
   // Sammelschiene; die Netzangabe steht links über der Schiene, dort kreuzt keine Abgangsleitung.
@@ -375,11 +401,14 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
     if (pageIndex === 0) s.raw(`<circle cx="${FEED_X}" cy="${Y_BUS}" r="2.5" fill="black"/>`);
     else s.text(FEED_X - 6, Y_BUS + 4, `von Blatt ${links.busFrom}`, { size: 9, anchor: 'end' });
     const net = netOf(plan);
-    const busLabel = `${net.form}  ${netLabel(net)}`;
+    let busLabel = `${net.form}  ${netLabel(net)}`;
+    const earth = pageIndex === 0 && net.form === 'TT' ? `PE über Anlagenerder${net.earthResistance !== undefined ? ` (RA = ${formatNumber(net.earthResistance)} Ω)` : ''}` : '';
+    // Bei zwei Geräten in der Einspeisung ist über der Schiene nur Platz für eine Zeile
+    const twoIncoming = !!plan.mainSwitch && !!plan.mainFuse;
+    if (earth && twoIncoming) busLabel += ` · ${earth}`;
     s.text(FEED_X + 12, Y_BUS - 8, busLabel, { size: 9 });
     marks.push(FEED_X + 12 + textWidth(busLabel, 9));
-    if (pageIndex === 0 && net.form === 'TT') {
-      const earth = `PE über Anlagenerder${net.earthResistance !== undefined ? ` (RA = ${formatNumber(net.earthResistance)} Ω)` : ''}`;
+    if (earth && !twoIncoming) {
       s.text(FEED_X + 12, Y_BUS - 20, earth, { size: 9 });
       marks.push(FEED_X + 12 + textWidth(earth, 9));
     }

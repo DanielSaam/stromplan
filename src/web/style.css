@@ -527,6 +527,11 @@ body[data-view='text'] .form-view {
   padding-left: 10px;
   border-left: 2px solid #c9d6ea;
 }
+.fv-addrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .fv-add-inline {
   align-self: flex-start;
   border-style: dashed;

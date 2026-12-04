@@ -2,7 +2,7 @@
 // Wird von der Formular-Ansicht benutzt, um genau eine Zeile neu zu schreiben.
 
 import { formatNumber } from './model';
-import type { Cable, Circuit, Feed, MainSwitch, Net, Rcd, Spd } from './model';
+import type { Cable, Circuit, Feed, MainFuse, MainSwitch, Net, Rcd, Spd } from './model';
 
 const n = formatNumber;
 
@@ -45,6 +45,17 @@ export function rcdLine(r: Rcd): string {
 
 export function spdLine(s: Spd): string {
   return ['üss', `typ ${s.spdType}`, ...(s.bmkExplicit && s.bmk ? [s.bmk] : [])].join(' ');
+}
+
+/** `hauptsicherung gG 35A 3p D02` bzw. `hauptsicherung E40 3p` */
+export function mainFuseLine(m: Omit<MainFuse, 'line'>): string {
+  const p = ['hauptsicherung'];
+  if (m.kind === 'sicherung') p.push(m.characteristic, `${n(m.ratedCurrent)}A`);
+  else p.push(`${m.characteristic}${n(m.ratedCurrent)}`);
+  if (m.polesExplicit !== false) p.push(`${m.poles}p`);
+  if (m.kind === 'sicherung' && m.fuseSize) p.push(m.fuseSize);
+  if (m.bmkExplicit && m.bmk) p.push(m.bmk);
+  return p.join(' ');
 }
 
 export function mainSwitchLine(m: MainSwitch): string {

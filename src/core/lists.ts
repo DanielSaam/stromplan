@@ -1,7 +1,7 @@
 // Listen, die aus dem Modell abgeleitet werden: Stromkreisliste und Stückliste.
 
 import { voltageDrop } from './checks';
-import { allCircuits, formatCable, formatNumber, formatRcdType } from './model';
+import { allCircuits, formatCable, formatNumber, formatRcdType, mainFuseText } from './model';
 import type { Circuit, Plan } from './model';
 
 export interface CircuitRow {
@@ -96,6 +96,20 @@ function fuseDevice(c: Circuit, group?: string): Device {
 export function devices(plan: Plan): Device[] {
   const out: Device[] = [];
   const ms = plan.mainSwitch;
+  const mf = plan.mainFuse;
+  const fuseFirst = !!mf && (!ms || mf.line < ms.line);
+  const mainFuseDevice = (m: NonNullable<typeof mf>): Device => {
+    const offRail = m.kind === 'sicherung' && !!m.fuseSize && /^NH[0-3]$/.test(m.fuseSize);
+    const perPole = m.kind === 'ls' ? 1 : offRail ? 0 : m.fuseSize === 'NH000' || m.fuseSize === 'NH00' ? 2 : 1.5;
+    return {
+      bmk: m.bmk,
+      description: `${mainFuseText(m).replace(/ (D0[123]|DIII|DII|NH\d+)$/, '')} ${m.poles}-polig${m.fuseSize && m.kind === 'sicherung' ? ' ' + m.fuseSize : ''}${offRail ? ' (nicht auf Hutschiene)' : ''}`,
+      te: m.poles * perPole,
+      label: 'Hauptsicherung',
+      rating: m.kind === 'sicherung' ? `${m.characteristic} ${formatNumber(m.ratedCurrent)}A` : `${m.characteristic}${formatNumber(m.ratedCurrent)}`,
+    };
+  };
+  if (mf && fuseFirst) out.push(mainFuseDevice(mf));
   if (ms) {
     out.push({
       bmk: ms.bmk,
@@ -105,6 +119,7 @@ export function devices(plan: Plan): Device[] {
       rating: `${formatNumber(ms.ratedCurrent)} A`,
     });
   }
+  if (mf && !fuseFirst) out.push(mainFuseDevice(mf));
   const circuit = (c: Circuit, group?: string): Device =>
     c.kind === 'sicherung'
       ? fuseDevice(c, group)

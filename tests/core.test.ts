@@ -198,7 +198,7 @@ describe('Druckblätter', () => {
     expect(sheets[3]).toContain('4 von 5');
     expect(sheets[4]).toContain('>Beschriftungsstreifen<');
     expect(sheets[4]).toContain('5 von 5');
-    expect(sheets[3]).toContain('Platzbedarf: 35 TE');
+    expect(sheets[3]).toContain('Platzbedarf: 36,5 TE');
     for (const s of sheets) expect(s).toContain('UV Erdgeschoss');
   });
 
@@ -357,7 +357,8 @@ describe('Beschriftungsstreifen', () => {
     expect(ds.map((d) => `${d.bmk}:${d.te}`).slice(0, 4)).toEqual(['-Q1:3', '-F1:4', '-F2:4', '-F3:1']);
     expect(ds.find((d) => d.bmk === '-F5')).toMatchObject({ te: 3, label: 'Herd', rating: 'B16', group: '-F2' });
     expect(ds.find((d) => d.bmk === '-F2')!.label).toBe('RCD für -F3 … -F6');
-    expect(ds.find((d) => d.bmk === '-F15')).toMatchObject({ te: 4, label: 'Wallbox Garage' });
+    expect(ds.find((d) => d.bmk === '-F12')).toMatchObject({ te: 1.5, label: 'Außensteckdosen Terrasse', rating: 'gG 16A', group: '-F7' });
+    expect(ds.find((d) => d.bmk === '-F16')).toMatchObject({ te: 4, label: 'Wallbox Garage' });
     // Summe wie Platzbedarf der Stückliste
     expect(ds.reduce((s, d) => s + d.te, 0)).toBe(spaceRequirement(plan).te);
   });
@@ -369,7 +370,7 @@ describe('Beschriftungsstreifen', () => {
       '-Q1 -F1',
       '-F2 -F3 -F4 -F5 -F6',
       '-F7 -F8 -F9 -F10 -F11 -F12 -F13',
-      '-F14 -F15',
+      '-F14 -F15 -F16',
     ]);
     for (const r of rails) expect(r.te).toBeLessThanOrEqual(12);
   });

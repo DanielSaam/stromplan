@@ -116,6 +116,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
 | `netz` | `netz TN-C-S 3p`, `netz TT 1p erder 30Ω` (Netzform und Versorgung des Verteilers, siehe unten) |
 | `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung, auch `gG 35A NH00`) |
+| `hauptsicherung` | `hauptsicherung gG 35A 3p D02` oder `hauptsicherung E40 3p` (Sicherung bzw. LS/SLS in der Einspeisung, vor oder statt dem Hauptschalter; Reihenfolge wie im Text) |
 | `hauptschalter` | `hauptschalter 63A 3p` |
 | `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
 | `rcd` | `rcd 40A 30mA typ A 4p:` (2p mit Phase: `rcd 25A 30mA typ A 2p L1:`) |
@@ -127,7 +128,7 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 
 | Form | Bedeutung |
 |---|---|
-| `B16`, `C10`, `D20` … | Auslösecharakteristik und Nennstrom |
+| `B16`, `C10`, `D20` … | Auslösecharakteristik und Nennstrom (`E40` = selektiver Hauptleitungsschutzschalter, SLS) |
 | `gG 16A`, `gL35` | Betriebsklasse und Nennstrom einer Sicherung (gL ist die alte Bezeichnung für gG) |
 | `D01`, `D02`, `D03`, `DII`, `DIII`, `NH000` … `NH3` | Bauform der Sicherung (Neozed, Diazed, NH) |
 | `40A` | Bemessungsstrom (RCD, Hauptschalter) bzw. Vorsicherung (Zuleitung) |
@@ -213,7 +214,8 @@ rcd 40A 30mA typ A 4p:
 | Warnung | Ladepunkt ohne RCD Typ B bzw. ohne DC-Fehlerstromerkennung (DIN VDE 0100-722) |
 | Warnung | RCD Typ AC (in Deutschland nicht zulässig, DIN VDE 0100-530) |
 | Warnung | Spannungsfall im Endstromkreis über 3 % (DIN 18015-1) |
-| Warnung | Angegebene Leistung größer als Nennstrom; LS größer als RCD; Hauptschalter kleiner als Vorsicherung |
+| Warnung | Angegebene Leistung größer als Nennstrom; LS größer als RCD; Hauptschalter kleiner als Vorsicherung bzw. Hauptsicherung |
+| Hinweis | Hauptsicherung nicht kleiner als die Vorsicherung (Selektivität) |
 | Hinweis | Kein ÜSS, Phase oder Leitung fehlt, Schieflast über 4,6 kVA (VDE-AR-N 4100), Netzform oder RA fehlt |
 
 Rechengrundlagen:
