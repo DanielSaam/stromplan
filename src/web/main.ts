@@ -15,6 +15,8 @@ const planEl = $<HTMLDivElement>('plan');
 let last: CompileResult | undefined;
 /** Gewählter Verteiler (Index im Projekt) für Formular, Planansicht und Listen */
 let current = 0;
+/** Verteilerübersicht statt der Planblätter des gewählten Verteilers anzeigen */
+let showOverview = false;
 
 // localStorage kann in eingebetteten Umgebungen gesperrt sein
 function load(key: string): string | null {
@@ -98,7 +100,8 @@ function update() {
   current = Math.min(current, plans.length - 1);
   const plan = plans[current];
 
-  planEl.innerHTML = last.byPlan[current].plan.join('');
+  if (!last.overview) showOverview = false;
+  planEl.innerHTML = showOverview ? last.overview! : last.byPlan[current].plan.join('');
   renderPlanPick();
   if (previewOpen()) $('print-stage').innerHTML = previewSheets(planSheets);
   $('print-pages').innerHTML = sheets.map((s) => `<div class="print-page">${s}</div>`).join('');
@@ -251,17 +254,24 @@ function renderPlanPick() {
   const plans = last!.plans;
   planPick.hidden = plans.length < 2;
   if (plans.length < 2) return;
-  planPick.innerHTML = plans
-    .map((p) => `<button type="button" data-v="${p.index}" aria-pressed="${p.index === current}">${esc(p.title ?? `Verteiler ${p.index + 1}`)}</button>`)
-    .join('');
+  planPick.innerHTML =
+    `<button type="button" data-v="ov" aria-pressed="${showOverview}" title="Wie die Verteiler zusammenhängen">Übersicht</button>` +
+    plans
+      .map((p) => `<button type="button" data-v="${p.index}" aria-pressed="${!showOverview && p.index === current}">${esc(p.title ?? `Verteiler ${p.index + 1}`)}</button>`)
+      .join('');
 }
 planPick.addEventListener('click', (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]');
-  if (b) selectPlan(Number(b.dataset.v));
+  if (!b) return;
+  if (b.dataset.v === 'ov') {
+    showOverview = true;
+    update();
+  } else selectPlan(Number(b.dataset.v));
 });
 
 function selectPlan(index: number, refresh = true) {
   current = index;
+  showOverview = false;
   if (refresh) update();
 }
 
@@ -569,6 +579,12 @@ if (embedded) {
 
 // Klick aufs Schriftfeld öffnet die Projektdaten, sonst Vergrößern/Verkleinern
 planEl.addEventListener('click', (ev) => {
+  // In der Verteilerübersicht: Klick auf einen Verteiler öffnet dessen Plan
+  const box = (ev.target as Element).closest<SVGGElement>('.ov-box');
+  if (box) {
+    selectPlan(Number(box.dataset.v));
+    return;
+  }
   if ((ev.target as Element).closest('.schriftfeld')) {
     setPane('edit');
     setView('form');

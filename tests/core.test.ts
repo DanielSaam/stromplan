@@ -435,7 +435,8 @@ describe('Titelblatt', () => {
     text += 'ls B32 3p nach "UV"\nverteiler "UV"\nls B16 L1 "X"\n';
     const { sheets } = compile(text);
     const t = sheets[0];
-    expect(t).toMatch(/>HV<[\s\S]*?>Einpoliger Übersichtsschaltplan<[\s\S]*?>2–4</);
+    expect(t).toMatch(/>HV<[\s\S]*?>Einpoliger Übersichtsschaltplan<[\s\S]*?>3–5</);
+    expect(t).toContain('>Verteilerübersicht<');
     expect(t).toContain('>UV<');
     expect(t).toContain('>Stückliste gesamt (alle Verteiler)<');
     expect(t).toContain(`>${sheets.length}<`);

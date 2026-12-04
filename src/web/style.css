@@ -1292,6 +1292,12 @@ button.link.danger {
   align-items: center;
   padding: 0 10px;
 }
+.plan .ov-box {
+  cursor: pointer;
+}
+.plan .ov-box:hover rect {
+  fill: #eef4ff;
+}
 .plan-pick {
   display: flex;
   flex-wrap: wrap;

@@ -7,6 +7,7 @@ import type { Rail } from './lists';
 import { allCircuits, formatNumber, locationOf } from './model';
 import type { Circuit, Plan } from './model';
 import { netOf, netSummary } from './net';
+import { renderOverview } from './overview';
 import { paginatePlan, renderPlan } from './render';
 import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, textWidth, TITLE_GAP, titleTop, UNITS_PER_MM, wrap } from './svg';
 
@@ -561,6 +562,8 @@ export interface ProjectSheets {
   all: string[];
   /** Je Verteiler seine Planblätter und alle seine Blätter */
   byPlan: { plan: string[]; all: string[] }[];
+  /** Verteilerübersicht (nur bei mehreren Verteilern) */
+  overview?: string;
 }
 
 /**
@@ -581,9 +584,10 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
     ] as { kind: string; label?: string; physical?: boolean; pages: Svg[] }[],
   }));
   const totalBom = all.length > 1 ? totalBomPages(all) : [];
-  // Blatt 1 ist das Titelblatt
+  // Blatt 1 ist das Titelblatt, bei mehreren Verteilern Blatt 2 die Verteilerübersicht
+  const withOverview = all.length > 1;
   const first: number[] = [];
-  let next = 2;
+  let next = withOverview ? 3 : 2;
   for (const x of parts) {
     first.push(next);
     next += x.pages.length + x.lists.reduce((n, l) => n + l.pages.length, 0);
@@ -615,10 +619,12 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
     return { plan: planSheets, all: out };
   });
 
-  const project: Plan = all.length > 1 ? { ...all[0], title: 'Alle Verteiler' } : all[0];
+  // Projektweite Blätter: Schriftfeld mit den Projektangaben, ohne Angaben des ersten Verteilers
+  const project: Plan = all.length > 1 ? { ...all[0], title: 'Alle Verteiler', ownLocation: undefined } : all[0];
 
   // Inhaltsverzeichnis: je Verteiler seine Blattarten mit Blattbereich
   const toc: TocEntry[] = [{ title: 'Titelblatt', from: 1 }];
+  if (withOverview) toc.push({ title: 'Verteilerübersicht', from: 2 });
   parts.forEach((x, i) => {
     if (all.length > 1 || x.plan.title) toc.push({ title: name(x.plan), group: true, from: first[i] });
     let n = first[i];
@@ -632,16 +638,29 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
   if (totalBom.length) toc.push({ title: 'Stückliste gesamt (alle Verteiler)', from: next, to: next + totalBom.length - 1 });
 
   const cover = titlePage(all, toc, date);
-  const sheets = [
-    sheet(project, date, { kind: 'Titelblatt', number: 1, total }, SHEET_W, SHEET_H, cover.parts),
-    ...byPlan.flatMap((b) => b.all),
-  ];
+  const sheets = [sheet(project, date, { kind: 'Titelblatt', number: 1, total }, SHEET_W, SHEET_H, cover.parts)];
+  let overview: string | undefined;
+  if (withOverview) {
+    const s = new Svg();
+    s.text(LEFT, SHEET_MARGIN + 30, 'Verteilerübersicht', { size: 18, bold: true });
+    s.text(RIGHT, SHEET_MARGIN + 30, 'Wie die Verteiler zusammenhängen: Abgang, Schutzorgan, Zuleitung', { size: 11, anchor: 'end' });
+    const sheetsOf = (p: Plan) => {
+      const i = all.indexOf(p);
+      return { from: first[i], to: first[i] + byPlan[i].all.length - 1 };
+    };
+    s.raw(
+      renderOverview(all, { left: LEFT, top: TABLE_TOP, width: RIGHT - LEFT, height: TABLE_BOTTOM - TABLE_TOP }, { sheets: sheetsOf, circuitSheet: (p, c) => sheetOf(all.indexOf(p), c) }).join('\n'),
+    );
+    overview = sheet(project, date, { kind: 'Verteilerübersicht', label: 'Übersicht', number: 2, total }, SHEET_W, SHEET_H, s.parts);
+    sheets.push(overview);
+  }
+  sheets.push(...byPlan.flatMap((b) => b.all));
   totalBom.forEach((pg, k) => {
     const s = new Svg();
     titleLine(s, 'Stückliste gesamt', project, k + 1, totalBom.length);
     sheets.push(sheet(project, date, { kind: 'Stückliste gesamt', label: 'Stückliste', number: sheets.length + 1, total }, SHEET_W, SHEET_H, [...s.parts, ...pg.parts]));
   });
-  return { plan: byPlan.flatMap((b) => b.plan), all: sheets, byPlan };
+  return { plan: byPlan.flatMap((b) => b.plan), all: sheets, byPlan, overview };
 }
 
 /**

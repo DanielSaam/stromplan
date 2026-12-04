@@ -197,7 +197,12 @@ rcd 40A 30mA typ A 4p:
   unter einer Zeile `verteiler`, gilt sie nur für diesen und geht der Vorgabe vor. Im Formular steht
   dafür beim Verteiler das Feld „Örtlichkeit dieses Verteilers“.
 - BMK zählen je Verteiler ab `-Q1`/`-F1`.
-- Blätter: vorne das Titelblatt, dann je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
+- **Verteilerübersicht** (Blatt 2): ein schematischer Plan, wie die Verteiler zusammenhängen. Oben die
+  Einspeisung (Herkunft der Zuleitung, z.B. Zählerschrank), darunter die Verteiler als Kästen mit
+  Örtlichkeit, Netz, Hauptsicherung/Hauptschalter, Anzahl Stromkreise und Blattbereich. An jeder
+  Verbindung stehen der Abgang (BMK und Blatt), das Schutzorgan und die Leitung mit Länge. In der App
+  zeigt der Knopf „Übersicht“ über der Zeichnung das Blatt; ein Klick auf einen Verteiler öffnet dessen Plan.
+- Blätter: vorne das Titelblatt und die Verteilerübersicht, dann je Verteiler Plan, Stromkreisliste, Stückliste und Beschriftungsstreifen, am Ende eine
   Stückliste über alle Verteiler. Die Blattnummern laufen durch das ganze Projekt.
 - Ältere Dateien mit einem Verteiler gelten unverändert: Eine Zeile `verteiler` benennt den
   laufenden Verteiler, solange er noch keinen Namen hat.

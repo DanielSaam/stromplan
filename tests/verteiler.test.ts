@@ -79,13 +79,33 @@ describe('Mehrere Verteiler', () => {
     const { sheets, byPlan } = compile(SRC, { date: '01.01.2027' });
     // je Verteiler Plan, Stromkreisliste, Stückliste, Beschriftung; dazu Stückliste gesamt
     expect(byPlan.map((b) => b.all.length)).toEqual([4, 4]);
-    expect(sheets).toHaveLength(10);
+    // Blatt 2 ist die Verteilerübersicht
+    expect(sheets).toHaveLength(11);
     expect(sheets[0]).toContain('>Titelblatt<');
-    expect(sheets[1]).toContain('2 von 10');
-    expect(sheets[5]).toContain('6 von 10');
-    expect(sheets[9]).toContain('Stückliste gesamt');
-    expect(byPlan[0].plan[0]).toContain('→ Blatt 6');
-    expect(byPlan[1].plan[0]).toContain('von HV -F2, Blatt 2');
+    expect(sheets[1]).toContain('>Verteilerübersicht<');
+    expect(sheets[1]).toContain('2 von 11');
+    expect(sheets[2]).toContain('3 von 11');
+    expect(sheets[6]).toContain('7 von 11');
+    expect(sheets[10]).toContain('Stückliste gesamt');
+    expect(byPlan[0].plan[0]).toContain('→ Blatt 7');
+    expect(byPlan[1].plan[0]).toContain('von HV -F2, Blatt 3');
+  });
+
+  it('zeigt auf der Verteilerübersicht, wie die Verteiler zusammenhängen', () => {
+    const { overview, sheets } = compile(BEISPIEL, { date: '01.01.2027' });
+    expect(overview).toBe(sheets[1]);
+    // Einspeisung, Verteiler mit Blattbereich, Abgänge mit Schutzorgan und Leitung
+    expect(overview).toContain('>Zählerschrank<');
+    expect(overview).toContain('>NYY-J 5x16<');
+    expect(overview).toContain('>Vorsicherung 50 A<');
+    expect(overview).toMatch(/data-v="0"[\s\S]*?>HV Keller</);
+    expect(overview).toMatch(/>HV Keller -F\d+ \(Blatt 3\)</);
+    expect(overview).toContain('>LS B32 3p<');
+    expect(overview).toContain('>NYM-J 5x10 · 18 m<');
+    expect(overview).toContain('>UV Obergeschoss<');
+    expect(overview).toContain('>Obergeschoss, Flur<');
+    // ein einzelner Verteiler braucht keine Übersicht
+    expect(compile('verteiler "A"\nls B16 L1').overview).toBeUndefined();
   });
 
   it('das Beispiel mit Unterverteilungen hat keine Fehler', () => {

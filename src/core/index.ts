@@ -31,6 +31,8 @@ export interface CompileResult {
   sheets: string[];
   /** Blätter je Verteiler */
   byPlan: { plan: string[]; all: string[] }[];
+  /** Verteilerübersicht (Blatt 2), nur bei mehreren Verteilern */
+  overview?: string;
 }
 
 const ORDER = { fehler: 0, warnung: 1, hinweis: 2 } as const;
@@ -45,6 +47,6 @@ export function compile(source: string, opts: SheetOptions = {}): CompileResult 
   const all = [...diagnostics, ...checks].sort(
     (a, b) => ORDER[a.severity] - ORDER[b.severity] || (a.line ?? Infinity) - (b.line ?? Infinity),
   );
-  const { plan: planSheets, all: sheets, byPlan } = renderAllSheets(plans, opts);
-  return { plan, plans, diagnostics: all, svg: planSheets[0], planSheets, sheets, byPlan };
+  const { plan: planSheets, all: sheets, byPlan, overview } = renderAllSheets(plans, opts);
+  return { plan, plans, diagnostics: all, svg: planSheets[0], planSheets, sheets, byPlan, overview };
 }
