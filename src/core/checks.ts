@@ -4,6 +4,15 @@
 import { allCircuits, formatNumber, PHASES } from './model';
 import type { Circuit, Diagnostic, Phase, Plan, Verlegeart } from './model';
 import { feedConductors, netLabel, netOf } from './net';
+import { protectionLabel } from './lists';
+
+/**
+ * Faktor für den großen Prüfstrom I2 = k · In von gG-Sicherungen nach DIN EN 60269-1
+ * (unter 4 A: 2,1; 4 A bis unter 16 A: 1,9; ab 16 A: 1,6).
+ */
+export function fuseTestFactor(ratedCurrent: number): number {
+  return ratedCurrent < 4 ? 2.1 : ratedCurrent < 16 ? 1.9 : 1.6;
+}
 
 /** Höchstzulässige Berührungsspannung für die Bedingung RA · IΔn ≤ 50 V im TT-Netz */
 export const MAX_TOUCH_VOLTAGE = 50;
@@ -279,8 +288,18 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
         d.push({
           severity: 'fehler',
           line: c.line,
-          message: `${label}: ${c.characteristic}${formatNumber(c.ratedCurrent)} an ${formatNumber(c.cable.crossSection)} mm² ist zu hoch, Iz = ${a(iz)} bei Verlegeart ${va} (ohne Häufung)`,
+          message: `${label}: ${protectionLabel(c)} an ${formatNumber(c.cable.crossSection)} mm² ist zu hoch, Iz = ${a(iz)} bei Verlegeart ${va} (ohne Häufung)`,
         });
+      } else if (c.kind === 'sicherung') {
+        // Großer Prüfstrom I2 von gG-Sicherungen (DIN EN 60269-1) gegen 1,45 · Iz (DIN VDE 0100-430)
+        const k = fuseTestFactor(c.ratedCurrent);
+        if (k * c.ratedCurrent > 1.45 * iz) {
+          d.push({
+            severity: 'hinweis',
+            line: c.line,
+            message: `${label}: Großer Prüfstrom der Sicherung I2 = ${formatNumber(k)} · In = ${a(k * c.ratedCurrent)} liegt über 1,45 · Iz = ${a(1.45 * iz)}. Bedingung I2 ≤ 1,45 · Iz (DIN VDE 0100-430) prüfen, ggf. kleinere Sicherung oder größerer Querschnitt`,
+          });
+        }
       }
     }
 
@@ -306,7 +325,7 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
       d.push({
         severity: 'warnung',
         line: c.line,
-        message: `${label}: Im TT-Netz schaltet ein LS bei Körperschluss meist nicht rechtzeitig ab; Fehlerschutz mit RCD vorsehen${c.targetIndex !== undefined ? ' (für Zuleitungen z.B. selektiver RCD)' : ''}`,
+        message: `${label}: Im TT-Netz schaltet ${c.kind === 'sicherung' ? 'eine Sicherung' : 'ein LS'} bei Körperschluss meist nicht rechtzeitig ab; Fehlerschutz mit RCD vorsehen${c.targetIndex !== undefined ? ' (für Zuleitungen z.B. selektiver RCD)' : ''}`,
       });
     } else if (!protectedBy30 && !c.flags.has('ohne-rcd') && c.targetIndex === undefined) {
       // Abgänge zu einem anderen Verteiler: dort sitzen die RCDs der Endstromkreise

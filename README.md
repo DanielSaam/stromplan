@@ -115,18 +115,21 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
 | `netz` | `netz TN-C-S 3p`, `netz TT 1p erder 30Ω` (Netzform und Versorgung des Verteilers, siehe unten) |
-| `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung) |
+| `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung, auch `gG 35A NH00`) |
 | `hauptschalter` | `hauptschalter 63A 3p` |
 | `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
 | `rcd` | `rcd 40A 30mA typ A 4p:` (2p mit Phase: `rcd 25A 30mA typ A 2p L1:`) |
 | `ls` | `ls B16 L1 "Küche" NYM-J 3x2,5 14m 2kW` |
 | `rcbo` | `rcbo B16 30mA typ A L3 "Bad" NYM-J 3x2,5` |
+| `sicherung` | `sicherung gG 35A 3p "Werkstatt" NYY-J 5x10 D02` (Schmelzsicherung; wie `ls` auch hinter einem RCD) |
 
 ### Angaben
 
 | Form | Bedeutung |
 |---|---|
 | `B16`, `C10`, `D20` … | Auslösecharakteristik und Nennstrom |
+| `gG 16A`, `gL35` | Betriebsklasse und Nennstrom einer Sicherung (gL ist die alte Bezeichnung für gG) |
+| `D01`, `D02`, `D03`, `DII`, `DIII`, `NH000` … `NH3` | Bauform der Sicherung (Neozed, Diazed, NH) |
 | `40A` | Bemessungsstrom (RCD, Hauptschalter) bzw. Vorsicherung (Zuleitung) |
 | `30mA` | Bemessungsfehlerstrom |
 | `typ A`, `typA` | RCD-Typ: AC, A, F, B, B+ |
@@ -199,7 +202,7 @@ rcd 40A 30mA typ A 4p:
 | Stufe | Prüfung |
 |---|---|
 | Fehler | Unbekannte Schlüsselwörter/Angaben, doppelte BMK, Einrückung ohne RCD |
-| Fehler | Nennstrom des LS größer als Strombelastbarkeit Iz der Leitung (je Verlegeart) |
+| Fehler | Nennstrom des LS bzw. der Sicherung größer als Strombelastbarkeit Iz der Leitung (je Verlegeart) |
 | Fehler | Zu wenige Adern (Wechselstrom 3, Drehstrom mindestens 4; im TT-Netz ohne PE 2 bzw. 3, siehe Netzform; Zuleitung je nach Netzform) |
 | Fehler | TT: RA · IΔn > 50 V (DIN VDE 0100-410); TN-C: RCD am PEN, PEN unter 10 mm² |
 | Fehler | Einphasige Versorgung: Stromkreis auf L2/L3 oder Drehstromkreis |
@@ -220,7 +223,10 @@ Rechengrundlagen:
 - **Spannungsfall:** κ = 56 m/(Ω·mm²), cos φ = 1. Strom aus der angegebenen Leistung, sonst der
   Nennstrom des Schutzorgans (ungünstigster Fall). Der Grenzwert von 3 % gilt nach DIN 18015-1
   für den gesamten Weg ab Zähler; geprüft wird hier nur der Endstromkreis.
-- **Teilungseinheiten:** Richtwerte je Gerät (LS 1p = 1 TE, RCD 4p = 4 TE, FI/LS 1+N = 2 TE …).
+- **Sicherungen gG/gL:** zusätzlich zu In ≤ Iz ein Hinweis, wenn der große Prüfstrom
+  I2 = 1,6 · In (ab 16 A; 4–16 A: 1,9; unter 4 A: 2,1, DIN EN 60269-1) über 1,45 · Iz liegt
+  (DIN VDE 0100-430).
+- **Teilungseinheiten:** Richtwerte je Gerät (LS 1p = 1 TE, RCD 4p = 4 TE, FI/LS 1+N = 2 TE, D0-Sicherung 1,5 TE je Pol, NH00 2 TE je Pol …).
 
 > Die Prüfungen sind eine Planungshilfe. Sie ersetzen nicht die Bemessung und Prüfung durch
 > eine Elektrofachkraft (z.B. Häufung, Umgebungstemperatur, Abschaltbedingungen, Selektivität).

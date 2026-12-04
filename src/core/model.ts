@@ -25,6 +25,10 @@ export interface Feed {
   source?: string;
   /** Vorsicherung in A */
   fuse?: number;
+  /** Betriebsklasse der Vorsicherung (gG, gL), falls angegeben */
+  fuseClass?: string;
+  /** Bauform der Vorsicherung (D02, NH00 …), falls angegeben */
+  fuseSize?: string;
   line: number;
   /** Aus dem versorgenden Abgang eines anderen Verteilers übernommen (keine eigene Zeile; `line` ist die Zeile des Abgangs) */
   derived?: boolean;
@@ -65,13 +69,23 @@ export interface Spd {
   line: number;
 }
 
-/** Leitungsschutzschalter (ls) oder FI/LS-Schalter (rcbo). */
+/** Bauformen von Schmelzsicherungen: D0 (Neozed), D (Diazed), NH */
+export const FUSE_SIZES = ['D01', 'D02', 'D03', 'DII', 'DIII', 'NH000', 'NH00', 'NH0', 'NH1', 'NH2', 'NH3'];
+
+/** Vorsicherung als Text, z.B. „gG 35 A“ oder „35 A“ */
+export function fuseText(f: Pick<Feed, 'fuse' | 'fuseClass' | 'fuseSize'>): string {
+  return f.fuse === undefined ? '' : `${f.fuseClass ? f.fuseClass + ' ' : ''}${formatNumber(f.fuse)} A${f.fuseSize ? ' ' + f.fuseSize : ''}`;
+}
+
+/** Leitungsschutzschalter (ls), FI/LS-Schalter (rcbo) oder Schmelzsicherung (sicherung). */
 export interface Circuit {
-  kind: 'ls' | 'rcbo';
+  kind: 'ls' | 'rcbo' | 'sicherung';
   bmk: string;
   bmkExplicit?: boolean;
-  /** Auslösecharakteristik B, C, D, K, Z */
+  /** Auslösecharakteristik B, C, D, K, Z; bei Sicherungen die Betriebsklasse gG oder gL */
   characteristic: string;
+  /** Bauform der Sicherung, z.B. D02 oder NH00 */
+  fuseSize?: string;
   ratedCurrent: number;
   /** Bemessungsfehlerstrom in mA (nur rcbo) */
   residualCurrent?: number;
@@ -173,7 +187,7 @@ export function allCircuits(plan: Plan): { circuit: Circuit; rcd?: Rcd }[] {
   const out: { circuit: Circuit; rcd?: Rcd }[] = [];
   for (const g of plan.groups) {
     if (g.kind === 'rcd') for (const c of g.children) out.push({ circuit: c, rcd: g });
-    else if (g.kind === 'ls' || g.kind === 'rcbo') out.push({ circuit: g });
+    else if (g.kind === 'ls' || g.kind === 'rcbo' || g.kind === 'sicherung') out.push({ circuit: g });
   }
   return out;
 }

@@ -216,15 +216,15 @@ function bomPages(plan: Plan): Svg[] {
       { head: 'TE gesamt', width: 120, align: 'end' },
     ],
     [
-      ...bom.map((b, i) => ({ cells: [String(i + 1), String(b.count), b.description, String(b.te), String(b.count * b.te)] })),
-      ...(bom.length ? [{ cells: ['', String(bom.reduce((s, b) => s + b.count, 0)), 'Summe', '', String(space.te)], bold: true, sum: true }] : []),
+      ...bom.map((b, i) => ({ cells: [String(i + 1), String(b.count), b.description, formatNumber(b.te), formatNumber(b.count * b.te)] })),
+      ...(bom.length ? [{ cells: ['', String(bom.reduce((s, b) => s + b.count, 0)), 'Summe', '', formatNumber(space.te)], bold: true, sum: true }] : []),
     ],
   );
   const after: Block[] = space.te
     ? [
         gap(12),
         note(
-          `Platzbedarf: ${space.te} TE, also ${space.rows} Reihe${space.rows > 1 ? 'n' : ''} à 12 TE. ` +
+          `Platzbedarf: ${formatNumber(space.te)} TE, also ${space.rows} Reihe${space.rows > 1 ? 'n' : ''} à 12 TE. ` +
             'Richtwerte je Gerät, ohne Reserve, Klemmen und Zubehör (Sammelschienen, Abdeckstreifen).',
         ),
       ]
@@ -291,7 +291,7 @@ function railBlock(rail: Rail, index: number): Block {
   return {
     height: cap + h + mm(6),
     draw(s, y) {
-      s.text(LEFT, y + cap - mm(1.2), `Hutschiene ${index + 1} · ${rail.te} von ${STRIP.tePerRail} TE belegt`, { size: 10 });
+      s.text(LEFT, y + cap - mm(1.2), `Hutschiene ${index + 1} · ${formatNumber(rail.te)} von ${STRIP.tePerRail} TE belegt`, { size: 10 });
       const top = y + cap;
       s.raw('<g stroke-width="0.6">');
       s.raw(`<rect x="${LEFT}" y="${top}" width="${railW}" height="${h}" fill="none"/>`);

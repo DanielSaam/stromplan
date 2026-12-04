@@ -11,6 +11,8 @@ import {
   feedInsertPoint,
   feedLine,
   formatNumber,
+  FUSE_SIZES,
+  fuseText,
   insertLines,
   mainSwitchLine,
   moveCircuit,
@@ -63,6 +65,9 @@ const IMPORTANT: Partial<Record<HeaderKey, string>> = { projekt: 'Projekt', anla
 /** Inhalt eines neuen Verteilers */
 const NEW_DISTRIBUTOR = ['hauptschalter 40A 3p', '', 'rcd 40A 30mA typ A 4p:', '  ls B16 L1 "Stromkreis 1" NYM-J 3x2,5'];
 
+const FUSE_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 35, 40, 50, 63, 80, 100, 125, 160];
+const FUSE_CLASSES: [string, string][] = [['gG', 'gG'], ['gL', 'gL']];
+const FUSE_SIZE_OPTS: [string, string][] = [['', 'keine Angabe'], ...FUSE_SIZES.map((f): [string, string] => [f, f])];
 const LS_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
 const RCD_CURRENTS = [16, 25, 40, 63, 80, 100, 125];
 const MAIN_CURRENTS = [32, 40, 50, 63, 80, 100, 125];
@@ -170,7 +175,12 @@ function cableText(c?: Cable) {
 }
 
 function circuitSummary(c: Circuit): { title: string; details: string[] } {
-  const title = c.kind === 'rcbo' ? `FI/LS ${c.characteristic}${n(c.ratedCurrent)} ${n(c.residualCurrent!)}mA Typ ${c.rcdType}` : `LS ${c.characteristic}${n(c.ratedCurrent)}`;
+  const title =
+    c.kind === 'rcbo'
+      ? `FI/LS ${c.characteristic}${n(c.ratedCurrent)} ${n(c.residualCurrent!)}mA Typ ${c.rcdType}`
+      : c.kind === 'sicherung'
+        ? `Sicherung ${c.characteristic} ${n(c.ratedCurrent)} A${c.fuseSize ? ' ' + c.fuseSize : ''}`
+        : `LS ${c.characteristic}${n(c.ratedCurrent)}`;
   const details = [
     c.threePhase ? 'L1-L3' : (c.phases[0] ?? 'Phase?'),
     c.name ?? '',
@@ -295,10 +305,10 @@ export class FormView {
       const c = plan.supply.circuit;
       h.push(`<div class="fv-row lvl-0 fv-derived">
         <div class="fv-main"><span class="fv-title">Zuleitung aus ${esc(from.title ?? '')} ${esc(c.bmk)}</span>
-        <span class="fv-details">${[cableText(plan.feed.cable), plan.feed.fuse ? `Vorsicherung ${n(plan.feed.fuse)} A` : '', 'aus dem Abgang übernommen'].filter(Boolean).map(esc).join(' · ')}</span></div>
+        <span class="fv-details">${[cableText(plan.feed.cable), plan.feed.fuse ? `Vorsicherung ${fuseText(plan.feed)}` : '', 'aus dem Abgang übernommen'].filter(Boolean).map(esc).join(' · ')}</span></div>
         <span class="fv-tools"><button type="button" class="link" data-act="goto" data-v="${from.index}" data-line="${c.line}">Abgang öffnen</button></span>
       </div>`);
-    } else if (plan.feed) h.push(this.row(plan.feed.line, 0, 'Zuleitung', '', [cableText(plan.feed.cable), plan.feed.source ? `von ${plan.feed.source}` : '', plan.feed.fuse ? `Vorsicherung ${n(plan.feed.fuse)} A` : ''], byLine, { del: true }));
+    } else if (plan.feed) h.push(this.row(plan.feed.line, 0, 'Zuleitung', '', [cableText(plan.feed.cable), plan.feed.source ? `von ${plan.feed.source}` : '', plan.feed.fuse ? `Vorsicherung ${fuseText(plan.feed)}` : ''], byLine, { del: true }));
     else h.push(`<button type="button" class="fv-add-inline" data-act="add-feed">+ Zuleitung</button>`);
     if (plan.mainSwitch) {
       const m = plan.mainSwitch;
@@ -334,6 +344,7 @@ export class FormView {
       <button type="button" data-act="add-rcd">+ RCD mit LS</button>
       <button type="button" data-act="add-rcbo">+ FI/LS</button>
       <button type="button" data-act="add-ls-bus">+ LS ohne RCD</button>
+      <button type="button" data-act="add-fuse">+ Sicherung</button>
       ${hasSpd ? '' : '<button type="button" data-act="add-spd">+ ÜSS</button>'}
     </div>`);
     h.push(`<datalist id="cable-types">${CABLE_TYPES.map((t) => `<option value="${t}">`).join('')}</datalist>`);
@@ -470,7 +481,9 @@ export class FormView {
       }
       case 'feed': {
         const f = item.el;
-        body = cableFields(f.cable) + field('Herkunft', input('source', f.source ?? '', 'placeholder="z.B. Zählerschrank"')) + field('Vorsicherung', numSelect('fuse', FUSES, f.fuse, 'A', 'keine Angabe'));
+        body = cableFields(f.cable) + field('Herkunft', input('source', f.source ?? '', 'placeholder="z.B. Zählerschrank"')) + field('Vorsicherung', numSelect('fuse', FUSES, f.fuse, 'A', 'keine Angabe')) +
+          field('Betriebsklasse', select('fclass', [['', 'keine Angabe'], ...FUSE_CLASSES], f.fuseClass ?? '')) +
+          field('Bauform', select('fsize', FUSE_SIZE_OPTS, f.fuseSize ?? ''));
         break;
       }
       case 'main': {
@@ -506,9 +519,12 @@ export class FormView {
         body =
           field('Bezeichnung', input('name', c.name ?? '', 'placeholder="z.B. Küche Steckdosen"'), true) +
           (others.length ? field('Versorgt Verteiler', select('target', [['', 'keinen (Endstromkreis)'], ...others], c.target ?? ''), true) : '') +
-          (c.kind === 'ls' ? field('Hängt an', select('parent', parentOpts, item.parent ? String(item.parent.line) : ''), true) : '') +
-          field('Charakteristik', seg('char', line, CHARS, c.characteristic), 'span2') +
-          field('Nennstrom', numSelect('current', LS_CURRENTS, c.ratedCurrent, 'A')) +
+          (c.kind !== 'rcbo' ? field('Hängt an', select('parent', parentOpts, item.parent ? String(item.parent.line) : ''), true) : '') +
+          (c.kind === 'sicherung'
+            ? field('Betriebsklasse', seg('char', line, FUSE_CLASSES, c.characteristic)) +
+              field('Bauform', select('fsize', FUSE_SIZE_OPTS, c.fuseSize ?? '')) +
+              field('Nennstrom', numSelect('current', FUSE_CURRENTS, c.ratedCurrent, 'A'))
+            : field('Charakteristik', seg('char', line, CHARS, c.characteristic), 'span2') + field('Nennstrom', numSelect('current', LS_CURRENTS, c.ratedCurrent, 'A'))) +
           (c.kind === 'rcbo' ? field('Fehlerstrom', numSelect('residual', RESIDUALS, c.residualCurrent, 'mA')) + field('Typ', select('rcdtype', RCD_TYPES, c.rcdType)) : '') +
           field('Phase', seg('phase', line, phaseOptions(netOf(plan).phases, c), c.threePhase ? '3p' : (c.phases[0] ?? '')), 'span2') +
           cableFields(c.cable) +
@@ -578,7 +594,7 @@ export class FormView {
         break;
       }
       case 'feed': {
-        const f: Omit<Feed, 'line'> = { cable: readCable(v), source: v.source.trim() || undefined, fuse: parseNum(v.fuse) };
+        const f: Omit<Feed, 'line'> = { cable: readCable(v), source: v.source.trim() || undefined, fuse: parseNum(v.fuse), fuseClass: v.fclass || undefined, fuseSize: v.fsize || undefined };
         this.deferApply(replaceLine(src, line, feedLine(f)), line);
         break;
       }
@@ -618,6 +634,7 @@ export class FormView {
           ratedCurrent: Number(v.current),
           residualCurrent: old.kind === 'rcbo' ? Number(v.residual) : undefined,
           rcdType: old.kind === 'rcbo' ? (v.rcdtype as RcdType) : undefined,
+          fuseSize: old.kind === 'sicherung' ? v.fsize || undefined : undefined,
           threePhase,
           phases: threePhase ? ['L1', 'L2', 'L3'] : v.phase ? [v.phase as Phase] : [],
           cable: readCable(v),
@@ -629,7 +646,7 @@ export class FormView {
           ...readBmk(v.bmk),
         } as Circuit;
         // Phase eines 2-poligen RCD: nicht explizit übernehmen, wenn sie nur geerbt war
-        if (old.kind === 'ls' && 'parent' in v) {
+        if (old.kind !== 'rcbo' && 'parent' in v) {
           const target = v.parent ? (plan.groups.find((g) => g.kind === 'rcd' && g.line === Number(v.parent)) as Rcd) : undefined;
           if (target !== item.parent) {
             this.deferApply(moveCircuit(src, plan, c, target), undefined, true);
@@ -661,8 +678,8 @@ export class FormView {
     const { plans } = this.ctx.result();
     const plan = this.ctx.plan();
     const item = this.items.get(line);
-    const newCircuit = (kind: 'ls' | 'rcbo', phase?: Phase) =>
-      [kind, 'B16', ...(kind === 'rcbo' ? ['30mA', 'typ A'] : []), ...(phase ? [phase] : []), '"Neuer Stromkreis"', 'NYM-J 3x2,5'].join(' ');
+    const newCircuit = (kind: Circuit['kind'], phase?: Phase) =>
+      [kind, kind === 'sicherung' ? 'gG 16A' : 'B16', ...(kind === 'rcbo' ? ['30mA', 'typ A'] : []), ...(phase ? [phase] : []), '"Neuer Stromkreis"', 'NYM-J 3x2,5'].join(' ');
 
     const go = (edit: EditResult, open: number | undefined, focusAct?: string) => {
       this.openLine = open;
@@ -753,6 +770,11 @@ export class FormView {
       }
       case 'add-rcbo': {
         const r = appendGroup(src, [newCircuit('rcbo', suggestPhase(plan))], plan.lastLine);
+        go(r, r.line);
+        return;
+      }
+      case 'add-fuse': {
+        const r = appendGroup(src, [newCircuit('sicherung', suggestPhase(plan))], plan.lastLine);
         go(r, r.line);
         return;
       }

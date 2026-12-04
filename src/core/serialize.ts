@@ -21,7 +21,7 @@ function powerText(w: number): string {
 
 /** Stromkreis als Zeile. `rcd` ist der vorgeschaltete RCD (für die Phase eines 2-poligen RCD). */
 export function circuitLine(c: Circuit, rcd?: Rcd): string {
-  const p: string[] = [c.kind, `${c.characteristic}${n(c.ratedCurrent)}`];
+  const p: string[] = c.kind === 'sicherung' ? [c.kind, c.characteristic, `${n(c.ratedCurrent)}A`, ...(c.fuseSize ? [c.fuseSize] : [])] : [c.kind, `${c.characteristic}${n(c.ratedCurrent)}`];
   if (c.kind === 'rcbo') p.push(`${n(c.residualCurrent ?? 30)}mA`, `typ ${c.rcdType ?? 'A'}`);
   if (c.threePhase) p.push('3p');
   else if (c.phases[0] && !(rcd?.poles === 2 && rcd.phase === c.phases[0])) p.push(c.phases[0]);
@@ -62,7 +62,9 @@ export function feedLine(f: Omit<Feed, 'line'>): string {
   const p = ['zuleitung'];
   if (f.cable) p.push(cableText(f.cable));
   if (f.source) p.push('von', quote(f.source));
+  if (f.fuseClass && f.fuse !== undefined) p.push(f.fuseClass);
   if (f.fuse !== undefined) p.push(`${n(f.fuse)}A`);
+  if (f.fuseSize && f.fuse !== undefined) p.push(f.fuseSize);
   return p.join(' ');
 }
 

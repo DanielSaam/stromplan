@@ -6,7 +6,7 @@
 // Damit die Schrift im Ausdruck lesbar bleibt, stehen höchstens `kreise je blatt` Abgänge (Standard 14)
 // auf einem Blatt; weitere Gruppen laufen auf Folgeblätter mit Verweisen an Sammel- und Unterschiene.
 
-import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType } from './model';
+import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType, fuseText } from './model';
 import type { Circuit, Group, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
 import { netLabel, netOf } from './net';
@@ -47,6 +47,13 @@ function contact(s: Svg, x: number, y: number, kind: 'ls' | 'switch' | 'rcd') {
   } else if (kind === 'switch') {
     s.raw(`<circle cx="${x}" cy="${y - 11}" r="3" fill="white"/>`);
   }
+}
+
+/** Schmelzsicherung (IEC 60617-07-21-01): Rechteck, durch das der Leiter läuft. */
+function fuseSymbol(s: Svg, x: number, y: number) {
+  s.line(x, y - 25, x, y + 25);
+  s.raw(`<rect x="${x - 5}" y="${y - 14}" width="10" height="28" fill="white"/>`);
+  s.line(x, y - 14, x, y + 14);
 }
 
 /** Summenstromwandler mit Wirkverbindung zum Schaltglied (Fehlerstrom-Auslöser). */
@@ -104,7 +111,7 @@ function circuitColumn(c: Circuit, x: number, refs?: PlanRefs): Column {
     ref,
     cells: {
       BMK: c.bmk,
-      Schutzorgan: (c.kind === 'rcbo' ? 'FI/LS ' : '') + protectionLabel(c).split(' ')[0],
+      Schutzorgan: c.kind === 'sicherung' ? protectionLabel(c) : (c.kind === 'rcbo' ? 'FI/LS ' : '') + protectionLabel(c).split(' ')[0],
       'RCD / Typ': c.kind === 'rcbo' ? `${formatNumber(c.residualCurrent!)}mA ${c.rcdType}` : '',
       Phase: phaseLabel(c),
       Leitung: c.cable?.type ?? '',
@@ -117,7 +124,8 @@ function circuitColumn(c: Circuit, x: number, refs?: PlanRefs): Column {
 
 function drawCircuit(s: Svg, c: Circuit, x: number, fromY: number) {
   s.line(x, fromY, x, Y_L2 - 25);
-  contact(s, x, Y_L2, 'ls');
+  if (c.kind === 'sicherung') fuseSymbol(s, x, Y_L2);
+  else contact(s, x, Y_L2, 'ls');
   let bottom = Y_L2 + 25;
   if (c.kind === 'rcbo') {
     residualTrip(s, x, Y_L2);
@@ -342,7 +350,7 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
     if (feed?.cable) feedText.push(`${feed.cable.type ? feed.cable.type + ' ' : ''}${feed.cable.cores}x${formatNumber(feed.cable.crossSection)}`);
     if (refs?.feedFrom) feedText.push(refs.feedFrom);
     else if (feed?.source) feedText.push(`von ${feed.source}`);
-    if (feed?.fuse) feedText.push(`Vorsicherung ${formatNumber(feed.fuse)} A`);
+    if (feed?.fuse) feedText.push(`Vorsicherung ${fuseText(feed)}`);
     s.text(FEED_X + 12, Y_FEED_TOP - 6, 'Zuleitung', { size: 10, bold: true });
     feedText.forEach((t, i) => s.text(FEED_X + 12, Y_FEED_TOP + 8 + i * 12, t, { size: 9 }));
     if (plan.mainSwitch) {

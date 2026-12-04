@@ -18,6 +18,7 @@ export interface CircuitRow {
 }
 
 export function protectionLabel(c: Circuit): string {
+  if (c.kind === 'sicherung') return `${c.characteristic} ${formatNumber(c.ratedCurrent)}A`;
   const base = `${c.characteristic}${formatNumber(c.ratedCurrent)}`;
   if (c.kind === 'rcbo') return `${base} ${formatNumber(c.residualCurrent!)}mA`;
   return base;
@@ -34,7 +35,7 @@ export function circuitList(plan: Plan): CircuitRow[] {
     return {
       bmk: c.bmk,
       name: c.name ?? '',
-      protection: (c.kind === 'rcbo' ? 'FI/LS ' : 'LS ') + protectionLabel(c),
+      protection: (c.kind === 'rcbo' ? 'FI/LS ' : c.kind === 'sicherung' ? 'Sicherung ' : 'LS ') + protectionLabel(c) + (c.fuseSize ? ` ${c.fuseSize}` : ''),
       rcd: c.kind === 'rcbo' ? `eigener (${formatRcdType(c.rcdType!)})` : rcd ? rcd.bmk : 'keiner',
       phase: phaseLabel(c),
       cable: c.cable ? formatCable(c.cable) : '',
@@ -71,6 +72,26 @@ export interface Device {
 /** Breite einer Teilungseinheit in mm (DIN 43880). */
 export const TE_MM = 17.5;
 
+/**
+ * Sicherung als Gerät. Breite je Pol (Richtwert): D0/D-Sicherungssockel bzw. -Lasttrennschalter 27 mm = 1,5 TE,
+ * NH000/NH00-Lasttrennschalter für Hutschiene etwa 2 TE; größere NH-Sicherungen sitzen nicht auf der Hutschiene.
+ */
+function fuseDevice(c: Circuit, group?: string): Device {
+  const poles = c.threePhase ? 3 : 1;
+  const size = c.fuseSize;
+  const offRail = !!size && /^NH[0-3]$/.test(size);
+  const perPole = offRail ? 0 : size === 'NH000' || size === 'NH00' ? 2 : 1.5;
+  const label = `Sicherung ${protectionLabel(c)}`;
+  return {
+    bmk: c.bmk,
+    description: `Sicherung ${c.characteristic} ${formatNumber(c.ratedCurrent)} A ${poles}-polig${size ? ` ${size}` : ''}${offRail ? ' (nicht auf Hutschiene)' : ''}`,
+    te: poles * perPole,
+    label: c.name || label,
+    rating: protectionLabel(c),
+    group,
+  };
+}
+
 /** Alle Reiheneinbaugeräte in Planreihenfolge mit Richtwerten für die Breite in TE. */
 export function devices(plan: Plan): Device[] {
   const out: Device[] = [];
@@ -85,7 +106,9 @@ export function devices(plan: Plan): Device[] {
     });
   }
   const circuit = (c: Circuit, group?: string): Device =>
-    c.kind === 'rcbo'
+    c.kind === 'sicherung'
+      ? fuseDevice(c, group)
+      : c.kind === 'rcbo'
       ? {
           bmk: c.bmk,
           description: `FI/LS ${protectionLabel(c)} ${formatRcdType(c.rcdType!)} ${c.threePhase ? '3+N' : '1+N'}-polig`,

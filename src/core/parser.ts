@@ -31,6 +31,8 @@ const FLAGS = ['ohne-rcd', 'wallbox', 'dc-erkennung'];
 
 const RE_NUM = '(\\d+(?:[.,]\\d+)?)';
 const RE_CHAR = new RegExp(`^([BCDKZ])${RE_NUM}A?$`, 'i');
+const RE_FUSE_CLASS = new RegExp(`^(g[GL])(?:${RE_NUM}A?)?$`, 'i');
+const RE_FUSE_SIZE = /^(D0[123]|DIII|DII|NH000|NH00|NH0|NH[123])$/i;
 const RE_AMP = new RegExp(`^${RE_NUM}A$`, 'i');
 const RE_MA = new RegExp(`^${RE_NUM}mA$`, 'i');
 const RE_PHASE = /^L([123])$/i;
@@ -88,6 +90,8 @@ function joinTyp(tokens: Token[]): Token[] {
 /** Angaben einer Zeile, nach Art sortiert. */
 interface Attrs {
   characteristic?: string;
+  /** Bauform einer Sicherung (D02, NH00 …) */
+  fuseSize?: string;
   current?: number;
   currents: number[];
   residual?: number;
@@ -129,6 +133,11 @@ function parseAttrs(tokens: Token[], line: number, diags: Diagnostic[]): Attrs {
       a.flags.add(lower);
     } else if ((m = s.match(RE_MA))) {
       a.residual = num(m[1]);
+    } else if ((m = s.match(RE_FUSE_CLASS))) {
+      a.characteristic = 'g' + m[1][1].toUpperCase();
+      if (m[2] !== undefined) a.current = num(m[2]);
+    } else if ((m = s.match(RE_FUSE_SIZE))) {
+      a.fuseSize = m[1].toUpperCase();
     } else if ((m = s.match(RE_CHAR))) {
       a.characteristic = m[1].toUpperCase();
       a.current = num(m[2]);
@@ -173,7 +182,7 @@ function rcdType(a: Attrs, line: number, diags: Diagnostic[]): RcdType {
 
 function warnUnused(a: Attrs, line: number, diags: Diagnostic[], allowed: (keyof Attrs)[], what: string) {
   const labels: Partial<Record<keyof Attrs, string>> = {
-    characteristic: 'Charakteristik', residual: 'Fehlerstrom', typ: 'Typ', cable: 'Leitung', length: 'Länge',
+    characteristic: 'Charakteristik', fuseSize: 'Bauform', residual: 'Fehlerstrom', typ: 'Typ', cable: 'Leitung', length: 'Länge',
     power: 'Leistung', verlegeart: 'Verlegeart', source: 'Herkunft (von)', target: 'Versorgter Verteiler (nach)', poles: 'Polzahl',
   };
   for (const k of Object.keys(labels) as (keyof Attrs)[]) {
@@ -187,10 +196,32 @@ function warnUnused(a: Attrs, line: number, diags: Diagnostic[], allowed: (keyof
   if (!allowed.includes('flags') && a.flags.size) diags.push({ severity: 'warnung', line, message: `„${[...a.flags][0]}“ wird bei „${what}“ nicht ausgewertet` });
 }
 
-function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagnostic[]): Circuit {
-  warnUnused(a, line, diags, ['characteristic', 'currents', 'residual', 'typ', 'phases', 'poles', 'cable', 'length', 'power', 'bmk', 'strings', 'verlegeart', 'flags', 'target'], kind);
+function buildCircuit(kind: Circuit['kind'], a: Attrs, line: number, diags: Diagnostic[]): Circuit {
+  warnUnused(a, line, diags, ['characteristic', 'fuseSize', 'currents', 'residual', 'typ', 'phases', 'poles', 'cable', 'length', 'power', 'bmk', 'strings', 'verlegeart', 'flags', 'target'], kind);
   let characteristic = a.characteristic;
   let current = a.current;
+  const fuse = kind === 'sicherung';
+  if (fuse) {
+    // Sicherung: Betriebsklasse gG (gL ist die alte Bezeichnung), Nennstrom als 35A oder gG35
+    if (characteristic && !characteristic.startsWith('g')) {
+      diags.push({ severity: 'fehler', line, message: `Sicherung mit Charakteristik ${characteristic}: möglich sind gG und gL (für LS-Schalter „ls“ schreiben)` });
+      characteristic = 'gG';
+    }
+    if (current === undefined) current = a.currents[0];
+    if (!characteristic) {
+      characteristic = 'gG';
+      diags.push({ severity: 'hinweis', line, message: 'Betriebsklasse nicht angegeben, angenommen wird gG (schreibe z.B. gG 35A)' });
+    }
+    if (current === undefined) {
+      diags.push({ severity: 'fehler', line, message: 'Nennstrom fehlt (z.B. gG 35A)' });
+      current = 0;
+    }
+  } else if (characteristic?.startsWith('g')) {
+    diags.push({ severity: 'fehler', line, message: `${characteristic} ist eine Betriebsklasse für Schmelzsicherungen; schreibe „sicherung ${characteristic} …“` });
+    characteristic = 'B';
+  } else if (a.fuseSize) {
+    diags.push({ severity: 'warnung', line, message: `Bauform ${a.fuseSize} gilt nur für Sicherungen und wird ignoriert` });
+  }
   if (!characteristic) {
     if (a.currents.length) {
       current = a.currents[0];
@@ -229,6 +260,7 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
     verlegeart: a.verlegeart,
     flags: a.flags,
     ...(a.target !== undefined ? { target: a.target } : {}),
+    ...(fuse && a.fuseSize ? { fuseSize: a.fuseSize } : {}),
     line,
   };
   if (kind === 'rcbo') {
@@ -236,7 +268,7 @@ function buildCircuit(kind: 'ls' | 'rcbo', a: Attrs, line: number, diags: Diagno
     if (a.residual === undefined) diags.push({ severity: 'hinweis', line, message: 'Bemessungsfehlerstrom nicht angegeben, angenommen werden 30 mA' });
     c.rcdType = rcdType(a, line, diags);
   } else if (a.residual !== undefined || a.typ) {
-    diags.push({ severity: 'warnung', line, message: 'Fehlerstrom/Typ bei „ls“ angegeben. Meintest du „rcbo“?' });
+    diags.push({ severity: 'warnung', line, message: `Fehlerstrom/Typ bei „${kind}“ angegeben. Meintest du „rcbo“?` });
   }
   return c;
 }
@@ -351,9 +383,19 @@ export function parse(source: string): ParseResult {
         plan.net = parseNet(tokens.map((t) => t.text), line, diags);
         break;
       case 'zuleitung':
-        warnUnused(a, line, diags, ['cable', 'source', 'currents', 'strings'], keyword);
+        warnUnused(a, line, diags, ['cable', 'source', 'currents', 'strings', 'characteristic', 'fuseSize'], keyword);
         if (plan.feed) diags.push({ severity: 'fehler', line, message: 'Zuleitung ist bereits angegeben' });
-        plan.feed = { cable: a.cable, source: a.source ?? a.strings[0], fuse: a.currents[0], line };
+        if (a.characteristic && !a.characteristic.startsWith('g')) {
+          diags.push({ severity: 'warnung', line, message: `Vorsicherung ${a.characteristic}: als Betriebsklasse sind gG und gL möglich, sonst nur den Nennstrom angeben (z.B. 35A)` });
+        }
+        plan.feed = {
+          cable: a.cable,
+          source: a.source ?? a.strings[0],
+          fuse: a.current ?? a.currents[0],
+          ...(a.characteristic?.startsWith('g') ? { fuseClass: a.characteristic } : {}),
+          ...(a.fuseSize ? { fuseSize: a.fuseSize } : {}),
+          line,
+        };
         break;
       case 'hauptschalter':
         warnUnused(a, line, diags, ['currents', 'poles', 'bmk'], keyword);
@@ -410,8 +452,9 @@ export function parse(source: string): ParseResult {
       }
       case 'ls':
       case 'rcbo':
-      case 'fi/ls': {
-        const kind = keyword === 'ls' ? 'ls' : 'rcbo';
+      case 'fi/ls':
+      case 'sicherung': {
+        const kind = keyword === 'ls' ? 'ls' : keyword === 'sicherung' ? 'sicherung' : 'rcbo';
         const c = buildCircuit(kind, a, line, diags);
         if (indented && kind === 'rcbo') {
           diags.push({ severity: 'fehler', line, message: 'RCBO hinter RCD wird nicht unterstützt' });
@@ -428,7 +471,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptschalter, üss, rcd, ls, rcbo)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptschalter, üss, rcd, ls, rcbo, sicherung)`,
         });
     }
   });
@@ -497,7 +540,7 @@ function link(plans: Plan[], diags: Diagnostic[]) {
     const c = p.supply.circuit;
     const from = plans[p.supply.plan];
     if (!p.feed) {
-      p.feed = { cable: c.cable, fuse: c.ratedCurrent, source: [from.title, c.bmk].filter(Boolean).join(' '), line: c.line, derived: true };
+      p.feed = { cable: c.cable, fuse: c.ratedCurrent, ...(c.kind === 'sicherung' ? { fuseClass: c.characteristic, fuseSize: c.fuseSize } : {}), source: [from.title, c.bmk].filter(Boolean).join(' '), line: c.line, derived: true };
       continue;
     }
     const f = p.feed;
