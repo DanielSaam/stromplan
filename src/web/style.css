@@ -611,6 +611,9 @@ body[data-view='text'] .form-view {
   min-height: 34px;
   width: 100%;
 }
+.ff .fv-sub-input {
+  margin-top: 6px;
+}
 .seg {
   align-self: flex-start;
   display: inline-flex;

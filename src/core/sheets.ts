@@ -449,6 +449,7 @@ function titlePage(plans: Plan[], toc: TocEntry[], date: string): Svg {
   const facts: [string, string][] = [
     ['Projekt', p.project ?? ''],
     ['Anlage', p.site ?? ''],
+    ['Örtlichkeit', p.location ?? ''],
     ['Auftraggeber', p.client ?? ''],
     ['Erstellt von', [p.company, p.author].filter(Boolean).join(', ')],
     ['Datum', p.date ?? date],

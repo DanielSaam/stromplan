@@ -4,6 +4,7 @@
 
 projekt "Zweifamilienhaus Muster"
 anlage "Musterweg 3, 12345 Musterstadt"
+örtlichkeit "Keller, Technikraum"
 auftraggeber "Familie Muster"
 bearbeiter "D. M."
 firma "Elektro Muster GmbH"
@@ -25,7 +26,8 @@ ls B32 3p "UV Erdgeschoss"               NYM-J 5x10 12m nach "UV Erdgeschoss"
 ls B32 3p "UV Obergeschoss"              NYM-J 5x10 18m nach "UV Obergeschoss"
 
 verteiler "UV Erdgeschoss"
-hauptschalter 40A 3p
+# Neozed-Lasttrennschalter D02 mit Einsätzen gG 25 A
+hauptschalter neozed 63A 3p D02 gG 25A
 
 rcd 40A 30mA typ A 4p:
   ls B16 L1 "Küche Arbeitsfläche"        NYM-J 3x2,5 10m 2kW

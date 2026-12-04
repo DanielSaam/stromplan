@@ -1,7 +1,7 @@
 // Automatische Prüfungen. Sie ersetzen nicht die Prüfung durch eine Elektrofachkraft,
 // fangen aber typische Planungs- und Tippfehler ab.
 
-import { allCircuits, formatNumber, mainFuseText, PHASES } from './model';
+import { allCircuits, formatNumber, FUSE_SIZE_MAX, mainFuseText, PHASES } from './model';
 import type { Circuit, Diagnostic, Phase, Plan, Verlegeart } from './model';
 import { feedConductors, netLabel, netOf } from './net';
 import { protectionLabel } from './lists';
@@ -100,7 +100,12 @@ function a(n: number) {
 export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
   const d: Diagnostic[] = [];
   const circuits = allCircuits(plan);
-  const upstream = Math.min(plan.feed?.fuse ?? Infinity, plan.mainSwitch?.ratedCurrent ?? Infinity, plan.mainFuse?.ratedCurrent ?? Infinity);
+  const upstream = Math.min(
+    plan.feed?.fuse ?? Infinity,
+    plan.mainSwitch?.ratedCurrent ?? Infinity,
+    plan.mainSwitch?.neozed?.fuse ?? Infinity,
+    plan.mainFuse?.ratedCurrent ?? Infinity,
+  );
   const net = netOf(plan);
 
   // --- Einspeisung -----------------------------------------------------------
@@ -190,14 +195,48 @@ export function check(plan: Plan, plans: Plan[] = [plan]): Diagnostic[] {
     }
   }
   // Hauptschalter: geschützt durch die kleinere von Vorsicherung und Hauptsicherung (in Reihe)
-  const switchProtection = Math.min(plan.feed?.fuse ?? Infinity, plan.mainFuse?.ratedCurrent ?? Infinity);
+  const switchProtection = Math.min(plan.feed?.fuse ?? Infinity, plan.mainFuse?.ratedCurrent ?? Infinity, plan.mainSwitch?.neozed?.fuse ?? Infinity);
   if (plan.mainSwitch && switchProtection !== Infinity && plan.mainSwitch.ratedCurrent < switchProtection) {
-    const by = plan.mainFuse && plan.mainFuse.ratedCurrent === switchProtection ? `die Hauptsicherung ${plan.mainFuse.bmk}` : 'die Vorsicherung';
+    const by =
+      plan.mainSwitch.neozed?.fuse === switchProtection
+        ? 'der eigene Sicherungseinsatz'
+        : plan.mainFuse && plan.mainFuse.ratedCurrent === switchProtection
+          ? `die Hauptsicherung ${plan.mainFuse.bmk}`
+          : 'die Vorsicherung';
     d.push({
       severity: 'warnung',
       line: plan.mainSwitch.line,
       message: `Hauptschalter (${a(plan.mainSwitch.ratedCurrent)}) ist kleiner als ${by} (${a(switchProtection)}) und damit nicht gegen Überlast geschützt`,
     });
+  }
+  const nz = plan.mainSwitch?.neozed;
+  if (plan.mainSwitch && nz) {
+    const ms = plan.mainSwitch;
+    if (nz.fuse === undefined) {
+      d.push({ severity: 'hinweis', line: ms.line, message: `${ms.bmk}: Sicherungseinsatz des Neozed-Lasttrennschalters angeben (z.B. gG 35A)` });
+    } else {
+      if (nz.fuse > ms.ratedCurrent) {
+        d.push({ severity: 'fehler', line: ms.line, message: `${ms.bmk}: Sicherungseinsatz ${a(nz.fuse)} ist größer als der Bemessungsstrom des Lasttrennschalters (${a(ms.ratedCurrent)})` });
+      }
+      if (plan.feed?.fuse !== undefined && nz.fuse >= plan.feed.fuse) {
+        d.push({ severity: 'hinweis', line: ms.line, message: `${ms.bmk}: Sicherungseinsatz ${a(nz.fuse)} nicht kleiner als die Vorsicherung (${a(plan.feed.fuse)}); Selektivität prüfen` });
+      }
+    }
+  }
+  // Sicherungseinsatz passt nicht in die Bauform (z.B. 35 A in D01)
+  const sizeChecks: { size?: string; current?: number; line: number; what: string }[] = [
+    ...(nz ? [{ size: nz.size, current: nz.fuse, line: plan.mainSwitch!.line, what: plan.mainSwitch!.bmk }] : []),
+    ...(plan.mainFuse?.kind === 'sicherung' ? [{ size: plan.mainFuse.fuseSize, current: plan.mainFuse.ratedCurrent, line: plan.mainFuse.line, what: plan.mainFuse.bmk }] : []),
+    ...(plan.feed && !plan.feed.derived ? [{ size: plan.feed.fuseSize, current: plan.feed.fuse, line: plan.feed.line, what: 'Vorsicherung' }] : []),
+    ...allCircuits(plan)
+      .filter(({ circuit: c }) => c.kind === 'sicherung')
+      .map(({ circuit: c }) => ({ size: c.fuseSize, current: c.ratedCurrent, line: c.line, what: c.bmk })),
+  ];
+  for (const x of sizeChecks) {
+    const max = x.size ? FUSE_SIZE_MAX[x.size] : undefined;
+    if (max !== undefined && x.current !== undefined && x.current > max) {
+      d.push({ severity: 'fehler', line: x.line, message: `${x.what}: ${a(x.current)} passt nicht in Bauform ${x.size} (höchstens ${a(max)})` });
+    }
   }
   if (plan.mainFuse) {
     const mf = plan.mainFuse;

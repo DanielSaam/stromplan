@@ -16,7 +16,7 @@ Mit ↑ ↓ ändert man die Reihenfolge, mit „Hängt an“ setzt man einen LS 
 RCD, ✕ löscht. Neue Stromkreise bekommen automatisch die am wenigsten belastete Phase.
 Prüfmeldungen stehen direkt am Gerät.
 
-Ganz oben stehen die **Projektdaten** für das Schriftfeld: Projekt, Anlage (Adresse),
+Ganz oben stehen die **Projektdaten** für das Schriftfeld: Projekt, Anlage (Adresse), Örtlichkeit,
 Auftraggeber, Verteiler, Bearbeiter, Firma, Datum und die Standard-Verlegeart. Solange Projekt,
 Anlage, Verteiler oder Bearbeiter fehlen, ist der Bereich aufgeklappt und die leeren Felder sind
 markiert. Ein Klick aufs Schriftfeld im Plan springt ebenfalls dorthin. Bearbeiter und Firma
@@ -111,13 +111,14 @@ an der Form. Eingerückte Zeilen gehören zum `rcd` darüber. `#` leitet einen K
 | `projekt`, `bearbeiter` | `projekt "Einfamilienhaus Muster"` |
 | `verteiler` | `verteiler "UV Erdgeschoss"` (jede weitere Zeile `verteiler` beginnt einen neuen Verteiler, siehe unten) |
 | `anlage`, `auftraggeber`, `firma` | `anlage "Musterweg 1, 12345 Musterstadt"` (erscheinen im Schriftfeld) |
+| `örtlichkeit` | `örtlichkeit "Keller, Technikraum"` (Ort innerhalb der Anlage; Schriftfeld und Titelblatt) |
 | `datum` | `datum 03.12.2026` (sonst das heutige Datum) |
 | `verlegeart` | `verlegeart B2` (Standard für alle Stromkreise; Vorgabe `C`) |
 | `kreise` | `kreise je blatt 12` (höchstens so viele Abgänge je Planblatt; Vorgabe 14, ÜSS zählt mit) |
 | `netz` | `netz TN-C-S 3p`, `netz TT 1p erder 30Ω` (Netzform und Versorgung des Verteilers, siehe unten) |
 | `zuleitung` | `zuleitung NYM-J 5x10 von "Zählerschrank" 35A` (35A = Vorsicherung, auch `gG 35A NH00`) |
 | `hauptsicherung` | `hauptsicherung gG 35A 3p D02` oder `hauptsicherung E40 3p` (Sicherung bzw. LS/SLS in der Einspeisung, vor oder statt dem Hauptschalter; Reihenfolge wie im Text) |
-| `hauptschalter` | `hauptschalter 63A 3p` |
+| `hauptschalter` | `hauptschalter 63A 3p`; Neozed-Lasttrennschalter: `hauptschalter neozed 63A 3p D02 gG 35A` (Bauform D01/D02/D03, Sicherungseinsatz) |
 | `üss` | `üss typ 2` (Typ 1, 2, 1+2, 3) |
 | `rcd` | `rcd 40A 30mA typ A 4p:` (2p mit Phase: `rcd 25A 30mA typ A 2p L1:`) |
 | `ls` | `ls B16 L1 "Küche" NYM-J 3x2,5 14m 2kW` |
@@ -173,7 +174,7 @@ mit eigenem Erder); das gibt nur einen Hinweis.
 Eine Datei kann mehrere Verteiler enthalten, z. B. eine Hauptverteilung mit Unterverteilungen
 (siehe [`beispiele/haus-mit-unterverteilungen.strom`](beispiele/haus-mit-unterverteilungen.strom)).
 Jede Zeile `verteiler "…"` beginnt einen neuen Verteiler; alles darunter gehört zu ihm. Projekt,
-Anlage, Auftraggeber, Bearbeiter, Firma, Datum, Verlegeart und `kreise je blatt` gelten für alle.
+Anlage, Örtlichkeit, Auftraggeber, Bearbeiter, Firma, Datum, Verlegeart und `kreise je blatt` gelten für alle.
 
 ```
 verteiler "HV Keller"
@@ -282,7 +283,7 @@ nur fertige Blätter im Format A4 quer, alle mit Rahmen, Schriftfeld und „Blat
 zuerst das Titelblatt, dann der Plan (ein oder mehrere Blätter), danach die Stromkreisliste (mit Phasenbelastung), die Stückliste (mit
 Platzbedarf) und die Beschriftungsstreifen. Lange Listen laufen auf Folgeblätter weiter, der Tabellenkopf wird wiederholt.
 
-Das Titelblatt (Blatt 1) zeigt Projektname, Anlage, Auftraggeber, Ersteller, Datum und Umfang,
+Das Titelblatt (Blatt 1) zeigt Projektname, Anlage, Örtlichkeit, Auftraggeber, Ersteller, Datum und Umfang,
 ein Inhaltsverzeichnis aller Blätter mit Blattnummern (je Verteiler gruppiert) sowie ein Feld für den
 Änderungsstand und die Unterschrift. Die Druckansicht zeigt weiterhin nur den Plan.
 

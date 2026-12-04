@@ -3,6 +3,7 @@
 
 projekt "Einfamilienhaus Muster"
 anlage "Musterweg 1, 12345 Musterstadt"
+örtlichkeit "Erdgeschoss, Hauswirtschaftsraum"
 auftraggeber "Familie Muster"
 verteiler "UV Erdgeschoss"
 bearbeiter "D. M."

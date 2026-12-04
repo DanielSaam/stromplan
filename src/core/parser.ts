@@ -5,7 +5,7 @@
 //   B16 → Charakteristik + Nennstrom, 40A → Nennstrom, 30mA → Fehlerstrom, L1 → Phase,
 //   3p → Polzahl, NYM-J 3x2,5 → Leitung, 18m → Länge, 2kW → Leistung, -F3 → BMK, "…" → Bezeichnung
 
-import { allCircuits, DEFAULT_COLUMNS_PER_SHEET, formatNumber, NETZFORMEN, PHASES } from './model';
+import { allCircuits, DEFAULT_COLUMNS_PER_SHEET, formatNumber, FUSE_SIZE_MAX, NETZFORMEN, PHASES } from './model';
 import type { Cable, Circuit, Diagnostic, Group, Phase, Plan, Rcd, RcdType, Spd, Verlegeart, Net, Netzform } from './model';
 import { DEFAULT_NET, inheritNet, netTransition } from './net';
 
@@ -18,7 +18,7 @@ export interface ParseResult {
 }
 
 /** Angaben, die für das ganze Projekt gelten, egal wo sie im Text stehen. */
-type ProjectFields = Pick<Plan, 'project' | 'author' | 'company' | 'site' | 'client' | 'date' | 'verlegeart' | 'columnsPerSheet'>;
+type ProjectFields = Pick<Plan, 'project' | 'author' | 'company' | 'site' | 'location' | 'client' | 'date' | 'verlegeart' | 'columnsPerSheet'>;
 
 interface Token {
   text: string;
@@ -27,7 +27,7 @@ interface Token {
 
 const VERLEGEARTEN: Verlegeart[] = ['A1', 'A2', 'B1', 'B2', 'C', 'E'];
 const RCD_TYPES: Record<string, RcdType> = { ac: 'AC', a: 'A', f: 'F', b: 'B', 'b+': 'B+' };
-const FLAGS = ['ohne-rcd', 'wallbox', 'dc-erkennung'];
+const FLAGS = ['ohne-rcd', 'wallbox', 'dc-erkennung', 'neozed'];
 
 const RE_NUM = '(\\d+(?:[.,]\\d+)?)';
 const RE_CHAR = new RegExp(`^([BCDEKZ])${RE_NUM}A?$`, 'i');
@@ -136,6 +136,11 @@ function parseAttrs(tokens: Token[], line: number, diags: Diagnostic[]): Attrs {
     } else if ((m = s.match(RE_FUSE_CLASS))) {
       a.characteristic = 'g' + m[1][1].toUpperCase();
       if (m[2] !== undefined) a.current = num(m[2]);
+      // „gG 35A“: der Strom direkt dahinter gehört zur Sicherung
+      else if (toks[i + 1] && !toks[i + 1].quoted && (m = toks[i + 1].text.match(RE_AMP))) {
+        a.current = num(m[1]);
+        i++;
+      }
     } else if ((m = s.match(RE_FUSE_SIZE))) {
       a.fuseSize = m[1].toUpperCase();
     } else if ((m = s.match(RE_CHAR))) {
@@ -198,6 +203,7 @@ function warnUnused(a: Attrs, line: number, diags: Diagnostic[], allowed: (keyof
 
 function buildCircuit(kind: Circuit['kind'], a: Attrs, line: number, diags: Diagnostic[]): Circuit {
   warnUnused(a, line, diags, ['characteristic', 'fuseSize', 'currents', 'residual', 'typ', 'phases', 'poles', 'cable', 'length', 'power', 'bmk', 'strings', 'verlegeart', 'flags', 'target'], kind);
+  if (a.flags.delete('neozed')) diags.push({ severity: 'warnung', line, message: '„neozed“ gilt nur für den Hauptschalter; für Stromkreise „sicherung gG 16A D02“ schreiben' });
   let characteristic = a.characteristic;
   let current = a.current;
   const fuse = kind === 'sicherung';
@@ -337,6 +343,13 @@ export function parse(source: string): ParseResult {
         project.site = a.strings[0];
         projectLines.anlage = line;
         break;
+      case 'örtlichkeit':
+      case 'oertlichkeit':
+      case 'ortlichkeit':
+        warnUnused(a, line, diags, ['strings'], keyword);
+        project.location = a.strings[0];
+        projectLines['örtlichkeit'] = line;
+        break;
       case 'auftraggeber':
         warnUnused(a, line, diags, ['strings'], keyword);
         project.client = a.strings[0];
@@ -425,11 +438,40 @@ export function parse(source: string): ParseResult {
         break;
       }
       case 'hauptschalter':
-        warnUnused(a, line, diags, ['currents', 'poles', 'bmk'], keyword);
+      case 'lasttrennschalter': {
+        warnUnused(a, line, diags, ['currents', 'poles', 'bmk', 'characteristic', 'fuseSize', 'flags'], keyword);
         if (plan.mainSwitch) diags.push({ severity: 'fehler', line, message: 'Hauptschalter ist bereits angegeben' });
-        if (!a.currents.length) diags.push({ severity: 'fehler', line, message: 'Nennstrom des Hauptschalters fehlt (z.B. 63A)' });
-        plan.mainSwitch = { bmk: a.bmk ?? '', bmkExplicit: a.bmk !== undefined, ratedCurrent: a.currents[0] ?? 0, poles: a.poles ?? 3, line };
+        // Neozed-Lasttrennschalter: Wort „neozed“, Bauform D01/D02/D03 oder ein Sicherungseinsatz gG/gL
+        const neozed = a.flags.has('neozed') || /^D0[123]$/.test(a.fuseSize ?? '') || !!a.characteristic?.startsWith('g');
+        for (const f of a.flags) if (f !== 'neozed') diags.push({ severity: 'warnung', line, message: `„${f}“ wird bei „${keyword}“ nicht ausgewertet` });
+        if (a.characteristic && !a.characteristic.startsWith('g')) {
+          diags.push({ severity: 'warnung', line, message: `Charakteristik ${a.characteristic} wird beim Hauptschalter nicht ausgewertet (für einen LS: hauptsicherung ${a.characteristic}…)` });
+        }
+        if (a.fuseSize && !/^D0[123]$/.test(a.fuseSize)) {
+          diags.push({ severity: 'warnung', line, message: `Bauform ${a.fuseSize}: Neozed-Lasttrennschalter gibt es als D01, D02 und D03` });
+        }
+        const size = a.fuseSize && /^D0[123]$/.test(a.fuseSize) ? a.fuseSize : undefined;
+        // Bemessungsstrom: angegeben, sonst aus der Bauform
+        const rated = a.currents[0] ?? (neozed && size ? FUSE_SIZE_MAX[size] : undefined);
+        if (rated === undefined) diags.push({ severity: 'fehler', line, message: 'Nennstrom des Hauptschalters fehlt (z.B. 63A)' });
+        if (a.currents.length > 1) diags.push({ severity: 'warnung', line, message: `Mehrere Ströme angegeben; ${formatNumber(a.currents[0])} A gilt als Bemessungsstrom, den Sicherungseinsatz als „gG 35A“ schreiben` });
+        plan.mainSwitch = {
+          bmk: a.bmk ?? '',
+          bmkExplicit: a.bmk !== undefined,
+          ratedCurrent: rated ?? 0,
+          poles: a.poles ?? 3,
+          ...(neozed
+            ? {
+                neozed: {
+                  ...(size ? { size } : {}),
+                  ...(a.current !== undefined ? { fuseClass: a.characteristic?.startsWith('g') ? a.characteristic : 'gG', fuse: a.current } : {}),
+                },
+              }
+            : {}),
+          line,
+        };
         break;
+      }
       case 'üss':
       case 'uess':
       case 'spd': {
@@ -498,7 +540,7 @@ export function parse(source: string): ParseResult {
         diags.push({
           severity: 'fehler',
           line,
-          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptsicherung, hauptschalter, üss, rcd, ls, rcbo, sicherung)`,
+          message: `Unbekanntes Schlüsselwort „${keyword}“ (möglich: verteiler, projekt, anlage, örtlichkeit, auftraggeber, bearbeiter, firma, datum, verlegeart, kreise, netz, zuleitung, hauptsicherung, hauptschalter, üss, rcd, ls, rcbo, sicherung)`,
         });
     }
   });
@@ -513,7 +555,7 @@ export function parse(source: string): ParseResult {
   return { plan: plans[0], plans, diagnostics: diags };
 }
 
-const PROJECT_KEYWORDS = new Set(['projekt', 'anlage', 'auftraggeber', 'bearbeiter', 'firma', 'datum', 'verlegeart', 'kreise']);
+const PROJECT_KEYWORDS = new Set(['projekt', 'anlage', 'örtlichkeit', 'oertlichkeit', 'ortlichkeit', 'auftraggeber', 'bearbeiter', 'firma', 'datum', 'verlegeart', 'kreise']);
 
 const nameKey = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 

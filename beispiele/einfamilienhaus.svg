@@ -365,23 +365,26 @@
 <rect x="611" y="797" width="680" height="80" fill="white"/>
 <rect x="721" y="797" width="360" height="80" fill="none"/>
 <rect x="1081" y="797" width="210" height="80" fill="none"/>
-<line x1="721" y1="817" x2="1081" y2="817"/>
-<line x1="721" y1="837" x2="1081" y2="837"/>
-<line x1="721" y1="857" x2="1081" y2="857"/>
+<line x1="721" y1="813" x2="1081" y2="813"/>
+<line x1="721" y1="829" x2="1081" y2="829"/>
+<line x1="721" y1="845" x2="1081" y2="845"/>
+<line x1="721" y1="861" x2="1081" y2="861"/>
 <line x1="801" y1="797" x2="801" y2="877"/>
 <line x1="1081" y1="837" x2="1291" y2="837"/>
 <line x1="1081" y1="857" x2="1291" y2="857"/>
 <line x1="1151" y1="797" x2="1151" y2="877"/>
 <rect x="611" y="797" width="110" height="80" fill="none"/>
 <line x1="611" y1="837" x2="721" y2="837"/>
-<text stroke="none" x="727" y="811" font-size="10" font-weight="bold">Projekt</text>
-<text stroke="none" x="807" y="811" font-size="10">Einfamilienhaus Muster</text>
-<text stroke="none" x="727" y="831" font-size="10" font-weight="bold">Anlage</text>
-<text stroke="none" x="807" y="831" font-size="10">Musterweg 1, 12345 Musterstadt</text>
-<text stroke="none" x="727" y="851" font-size="10" font-weight="bold">Auftraggeber</text>
-<text stroke="none" x="807" y="851" font-size="10">Familie Muster</text>
-<text stroke="none" x="727" y="871" font-size="10" font-weight="bold">Verteiler</text>
-<text stroke="none" x="807" y="871" font-size="12" font-weight="bold">UV Erdgeschoss</text>
+<text stroke="none" x="727" y="808.5" font-size="9" font-weight="bold">Projekt</text>
+<text stroke="none" x="807" y="808.5" font-size="10">Einfamilienhaus Muster</text>
+<text stroke="none" x="727" y="824.5" font-size="9" font-weight="bold">Anlage</text>
+<text stroke="none" x="807" y="824.5" font-size="10">Musterweg 1, 12345 Musterstadt</text>
+<text stroke="none" x="727" y="840.5" font-size="9" font-weight="bold">Örtlichkeit</text>
+<text stroke="none" x="807" y="840.5" font-size="10">Erdgeschoss, Hauswirtschaftsraum</text>
+<text stroke="none" x="727" y="856.5" font-size="9" font-weight="bold">Auftraggeber</text>
+<text stroke="none" x="807" y="856.5" font-size="10">Familie Muster</text>
+<text stroke="none" x="727" y="872.5" font-size="9" font-weight="bold">Verteiler</text>
+<text stroke="none" x="807" y="872.5" font-size="11" font-weight="bold">UV Erdgeschoss</text>
 <text stroke="none" x="1087" y="811" font-size="10" font-weight="bold">Firma</text>
 <text stroke="none" x="1157" y="821" font-size="10">Elektro Muster GmbH</text>
 <text stroke="none" x="1087" y="851" font-size="10" font-weight="bold">Bearbeiter</text>

@@ -57,7 +57,23 @@ export interface MainSwitch {
   bmkExplicit?: boolean;
   ratedCurrent: number;
   poles: number;
+  /**
+   * Neozed-Lasttrennschalter (Sicherungs-Lasttrennschalter D0): Bauform und eingesetzte Sicherung.
+   * Fehlt `neozed`, ist es ein gewöhnlicher Lasttrennschalter.
+   */
+  neozed?: { size?: string; fuseClass?: string; fuse?: number };
   line: number;
+}
+
+/** Größter Sicherungseinsatz je Bauform (DIN VDE 0636-3): D01 16 A, D02 63 A, D03 100 A, DII 25 A, DIII 63 A */
+export const FUSE_SIZE_MAX: Record<string, number> = { D01: 16, D02: 63, D03: 100, DII: 25, DIII: 63, NH000: 100, NH00: 160, NH0: 160, NH1: 250, NH2: 400, NH3: 630 };
+
+/** Hauptschalter als Text, z.B. „Hauptschalter 63A 3p“ oder „Neozed-Lasttrennschalter D02 63A 3p, gG 35 A“ */
+export function mainSwitchText(m: MainSwitch): string {
+  if (!m.neozed) return `Hauptschalter ${formatNumber(m.ratedCurrent)}A ${m.poles}p`;
+  const n = m.neozed;
+  const fuse = n.fuse !== undefined ? `, ${n.fuseClass ?? 'gG'} ${formatNumber(n.fuse)} A` : '';
+  return `Neozed-Lasttrennschalter${n.size ? ' ' + n.size : ''} ${formatNumber(m.ratedCurrent)}A ${m.poles}p${fuse}`;
 }
 
 /**
@@ -183,6 +199,8 @@ export interface Plan {
   company?: string;
   /** Anlagenadresse bzw. Standort (`anlage "…"`) */
   site?: string;
+  /** Örtlichkeit innerhalb der Anlage, z.B. „Keller, Technikraum“ (`örtlichkeit "…"`) */
+  location?: string;
   /** Auftraggeber bzw. Kunde (`auftraggeber "…"`) */
   client?: string;
   date?: string;
@@ -200,7 +218,7 @@ export interface Plan {
   headerLines: Partial<Record<HeaderKey, number>>;
 }
 
-export type HeaderKey = 'projekt' | 'anlage' | 'auftraggeber' | 'verteiler' | 'bearbeiter' | 'firma' | 'datum' | 'verlegeart';
+export type HeaderKey = 'projekt' | 'anlage' | 'örtlichkeit' | 'auftraggeber' | 'verteiler' | 'bearbeiter' | 'firma' | 'datum' | 'verlegeart';
 
 export type Severity = 'fehler' | 'warnung' | 'hinweis';
 

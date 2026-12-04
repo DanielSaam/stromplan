@@ -6,7 +6,7 @@
 // Damit die Schrift im Ausdruck lesbar bleibt, stehen höchstens `kreise je blatt` Abgänge (Standard 14)
 // auf einem Blatt; weitere Gruppen laufen auf Folgeblätter mit Verweisen an Sammel- und Unterschiene.
 
-import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType, fuseText, mainFuseText } from './model';
+import { DEFAULT_COLUMNS_PER_SHEET, formatNumber, formatRcdType, fuseText, mainFuseText, mainSwitchText } from './model';
 import type { Circuit, Group, Plan, Rcd } from './model';
 import { phaseLabel, protectionLabel } from './lists';
 import { netLabel, netOf } from './net';
@@ -54,6 +54,18 @@ function fuseSymbol(s: Svg, x: number, y: number) {
   s.line(x, y - 25, x, y + 25);
   s.raw(`<rect x="${x - 5}" y="${y - 14}" width="10" height="28" fill="white"/>`);
   s.line(x, y - 14, x, y + 14);
+}
+
+/**
+ * Sicherung auf dem Schaltglied eines Lasttrennschalters (Sicherungs-Lasttrennschalter, IEC 60617-07-21-08):
+ * Rechteck entlang des beweglichen Kontakts von (x, y+14) nach (x-12, y-12).
+ */
+function switchFuse(s: Svg, x: number, y: number) {
+  const cx = x - 6;
+  const cy = y + 1;
+  const angle = (Math.atan2(-26, -12) * 180) / Math.PI + 90;
+  s.raw(`<rect x="${cx - 3.5}" y="${cy - 9}" width="7" height="18" fill="white" transform="rotate(${Math.round(angle * 10) / 10} ${cx} ${cy})"/>`);
+  s.line(x, y + 14, x - 12, y - 12);
 }
 
 /** Summenstromwandler mit Wirkverbindung zum Schaltglied (Fehlerstrom-Auslöser). */
@@ -352,8 +364,11 @@ function renderPage(plan: Plan, parts: PlanPart[], pageIndex: number, links: Lin
         line: ms.line,
         draw: (y) => {
           contact(s, FEED_X, y, 'switch');
+          if (ms.neozed) switchFuse(s, FEED_X, y);
           s.text(FEED_X + 14, y + 2, ms.bmk, { size: 10, bold: true });
-          s.text(FEED_X + 14, y + 14, `Hauptschalter ${formatNumber(ms.ratedCurrent)}A ${ms.poles}p`, { size: 9 });
+          const label = mainSwitchText(ms);
+          s.text(FEED_X + 14, y + 14, label, { size: 9 });
+          marks.push(FEED_X + 14 + textWidth(label, 9));
         },
       });
     }

@@ -138,9 +138,12 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
   const left: [string, string][] = [
     ['Projekt', plan.project ?? ''],
     ['Anlage', plan.site ?? ''],
+    ['Örtlichkeit', plan.location ?? ''],
     ['Auftraggeber', plan.client ?? ''],
     ['Verteiler', plan.title ?? ''],
   ];
+  // Zeilen links teilen sich die Höhe des Schriftfelds
+  const rowH = TITLE_H / left.length;
   const right: [string, string, number][] = [
     // Bezeichnung, Wert, Zeile
     ['Bearbeiter', plan.author ?? '', 2],
@@ -151,7 +154,7 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
   s.raw(`<rect x="${blattX}" y="${top}" width="${blattW + leftW + rightW}" height="${TITLE_H}" fill="white"/>`);
   s.raw(`<rect x="${leftX}" y="${top}" width="${leftW}" height="${TITLE_H}" fill="none"/>`);
   s.raw(`<rect x="${rightX}" y="${top}" width="${rightW}" height="${TITLE_H}" fill="none"/>`);
-  for (let i = 1; i < 4; i++) s.line(leftX, top + i * 20, leftX + leftW, top + i * 20);
+  for (let i = 1; i < left.length; i++) s.line(leftX, top + i * rowH, leftX + leftW, top + i * rowH);
   s.line(leftX + leftLabelW, top, leftX + leftLabelW, top + TITLE_H);
   s.line(rightX, top + 40, rightX + rightW, top + 40);
   s.line(rightX, top + 60, rightX + rightW, top + 60);
@@ -160,10 +163,10 @@ export function sheet(plan: Plan, date: string, info: SheetInfo, width: number, 
   s.raw(`<rect x="${blattX}" y="${top}" width="${blattW}" height="${TITLE_H}" fill="none"/>`);
   s.line(blattX, top + 40, leftX, top + 40);
   left.forEach(([k, v], i) => {
-    s.text(leftX + 6, top + i * 20 + 14, k, { size: 10, bold: true });
+    s.text(leftX + 6, top + i * rowH + rowH - 4.5, k, { size: 9, bold: true });
     const bold = k === 'Verteiler';
-    const f = fitText(v, leftW - leftLabelW - 12, bold ? 12 : 10, bold);
-    s.text(leftX + leftLabelW + 6, top + i * 20 + 14, f.text, { size: f.size, bold });
+    const f = fitText(v, leftW - leftLabelW - 12, bold ? 11 : 10, bold);
+    s.text(leftX + leftLabelW + 6, top + i * rowH + rowH - 4.5, f.text, { size: f.size, bold });
   });
   // Firma: zwei Zeilen hoch, Name darf umbrechen
   s.text(rightX + 6, top + 14, 'Firma', { size: 10, bold: true });

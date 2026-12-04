@@ -12,6 +12,7 @@ import {
   feedLine,
   formatNumber,
   FUSE_SIZES,
+  FUSE_SIZE_MAX,
   fuseText,
   insertLines,
   mainSwitchLine,
@@ -76,14 +77,17 @@ const MAIN_CHARS: [string, string][] = [['B', 'B'], ['C', 'C'], ['D', 'D'], ['E'
 const MAIN_LS_CURRENTS = [16, 20, 25, 32, 35, 40, 50, 63, 80, 100];
 const LS_CURRENTS = [2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63];
 const RCD_CURRENTS = [16, 25, 40, 63, 80, 100, 125];
-const MAIN_CURRENTS = [32, 40, 50, 63, 80, 100, 125];
+const MAIN_CURRENTS = [16, 25, 32, 40, 50, 63, 80, 100, 125];
 const FUSES = [25, 32, 35, 40, 50, 63, 80, 100, 125];
 const RESIDUALS = [10, 30, 100, 300, 500];
 const RCD_TYPES: [RcdType, string][] = [['A', 'Typ A'], ['F', 'Typ F'], ['B', 'Typ B'], ['B+', 'Typ B+'], ['AC', 'Typ AC (in DE nicht zulässig)']];
 const CHARS: [string, string][] = [['B', 'B'], ['C', 'C'], ['D', 'D'], ['K', 'K'], ['Z', 'Z']];
 const CORES = [2, 3, 4, 5, 7];
 const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35];
-const CABLE_TYPES = ['NYM-J', 'NYY-J', 'H07RN-F', 'NHXMH-J', 'NYM-O'];
+/** Gängige Leitungstypen für die Auswahl; andere Typen über „Andere …“ */
+const CABLE_TYPES = ['NYM-J', 'NYM-O', 'NYY-J', 'NYY-O', 'H07BQ-F', 'H07RN-F', 'NHXMH-J'];
+const OTHER_CABLE = '__andere';
+const NEOZED_SIZES: [string, string][] = [['', 'keine Angabe'], ['D01', 'D01 (bis 16 A)'], ['D02', 'D02 (bis 63 A)'], ['D03', 'D03 (bis 100 A)']];
 const VERLEGEARTEN: Verlegeart[] = ['A1', 'A2', 'B1', 'B2', 'C', 'E'];
 const VA_LABEL: Record<Verlegeart, string> = {
   A1: 'A1 – Aderleitungen im Rohr in Wärmedämmung',
@@ -148,9 +152,15 @@ function check(f: string, label: string, checked: boolean) {
   return `<label class="chk"><input type="checkbox" data-f="${f}"${checked ? ' checked' : ''}/> ${esc(label)}</label>`;
 }
 
-function cableFields(c: Cable | undefined) {
+function cableFields(c: Cable | undefined, custom = false) {
+  const type = c?.type ?? '';
+  const other = custom || (!!type && !CABLE_TYPES.includes(type));
+  const opts: [string, string][] = [['', 'keine Angabe'], ...CABLE_TYPES.map((t): [string, string] => [t, t]), [OTHER_CABLE, 'Andere …']];
+  const typeControl = other
+    ? select('ctype', opts, OTHER_CABLE) + input('ctype-x', type, 'placeholder="Leitungstyp, z.B. NHXH-J" autocomplete="off" spellcheck="false" class="fv-sub-input"')
+    : select('ctype', opts, type);
   return (
-    field('Leitungstyp', input('ctype', c?.type ?? '', 'list="cable-types" placeholder="z.B. NYM-J" autocomplete="off"')) +
+    field('Leitungstyp', typeControl) +
     field('Adern', numSelect('cores', CORES, c?.cores ?? 3, 'Adern')) +
     field('Querschnitt', numSelect('cs', SECTIONS, c?.crossSection, 'mm²', 'keine Angabe'))
   );
@@ -159,7 +169,7 @@ function cableFields(c: Cable | undefined) {
 function readCable(v: Record<string, string>): Cable | undefined {
   const cs = parseNum(v.cs ?? '');
   if (cs === undefined) return undefined;
-  const type = (v.ctype ?? '').trim().toUpperCase();
+  const type = (v.ctype === OTHER_CABLE ? (v['ctype-x'] ?? '') : (v.ctype ?? '')).trim().toUpperCase();
   return { type: type || undefined, cores: Number(v.cores) || 3, crossSection: cs };
 }
 
@@ -207,6 +217,8 @@ export class FormView {
   projectDataOpen: boolean | undefined;
   private items = new Map<number, Item>();
   private focusAfterRender: { line?: number; f?: string; value?: string; act?: string } | undefined;
+  /** Zeile, deren Leitungstyp gerade als „Andere …“ frei eingegeben wird */
+  private customCable: number | undefined;
 
   constructor(
     private root: HTMLElement,
@@ -322,7 +334,9 @@ export class FormView {
     const both = !!plan.mainSwitch && !!plan.mainFuse;
     if (plan.mainSwitch) {
       const m = plan.mainSwitch;
-      incoming.push({ line: m.line, html: (first, last) => this.row(m.line, 0, `Hauptschalter ${n(m.ratedCurrent)} A`, m.bmk, [`${m.poles}-polig`], byLine, both ? { up: !first, down: !last, del: true } : { del: true }) });
+      const title = m.neozed ? `Neozed-Lasttrennschalter ${n(m.ratedCurrent)} A` : `Hauptschalter ${n(m.ratedCurrent)} A`;
+      const details = [`${m.poles}-polig`, m.neozed?.size ?? '', m.neozed?.fuse !== undefined ? `Einsatz ${m.neozed.fuseClass ?? 'gG'} ${n(m.neozed.fuse)} A` : ''];
+      incoming.push({ line: m.line, html: (first, last) => this.row(m.line, 0, title, m.bmk, details, byLine, both ? { up: !first, down: !last, del: true } : { del: true }) });
     }
     if (plan.mainFuse) {
       const f = plan.mainFuse;
@@ -365,7 +379,6 @@ export class FormView {
       <button type="button" data-act="add-fuse">+ Sicherung</button>
       ${hasSpd ? '' : '<button type="button" data-act="add-spd">+ ÜSS</button>'}
     </div>`);
-    h.push(`<datalist id="cable-types">${CABLE_TYPES.map((t) => `<option value="${t}">`).join('')}</datalist>`);
 
     this.root.innerHTML = h.join('');
     this.restoreFocus();
@@ -400,6 +413,7 @@ export class FormView {
       <div class="fv-grid">
         ${f('projekt', 'Projekt', plan.project ?? '', 'placeholder="z.B. Einfamilienhaus Muster"', 'span2')}
         ${f('anlage', 'Anlage (Adresse)', plan.site ?? '', 'placeholder="Straße, PLZ Ort"', 'span2')}
+        ${f('örtlichkeit', 'Örtlichkeit', plan.location ?? '', 'placeholder="z.B. Keller, Technikraum"', 'span2')}
         ${f('auftraggeber', 'Auftraggeber', plan.client ?? '', 'placeholder="optional"')}
         ${f('bearbeiter', 'Bearbeiter', plan.author ?? '', 'placeholder="dein Name"')}
         ${f('firma', 'Firma', plan.company ?? '', 'placeholder="optional"')}
@@ -499,7 +513,7 @@ export class FormView {
       }
       case 'feed': {
         const f = item.el;
-        body = cableFields(f.cable) + field('Herkunft', input('source', f.source ?? '', 'placeholder="z.B. Zählerschrank"')) + field('Vorsicherung', numSelect('fuse', FUSES, f.fuse, 'A', 'keine Angabe')) +
+        body = cableFields(f.cable, this.customCable === line) + field('Herkunft', input('source', f.source ?? '', 'placeholder="z.B. Zählerschrank"')) + field('Vorsicherung', numSelect('fuse', FUSES, f.fuse, 'A', 'keine Angabe')) +
           field('Betriebsklasse', select('fclass', [['', 'keine Angabe'], ...FUSE_CLASSES], f.fuseClass ?? '')) +
           field('Bauform', select('fsize', FUSE_SIZE_OPTS, f.fuseSize ?? ''));
         break;
@@ -519,7 +533,17 @@ export class FormView {
       }
       case 'main': {
         const m = item.el;
-        body = field('Nennstrom', numSelect('current', MAIN_CURRENTS, m.ratedCurrent, 'A')) + field('Polzahl', seg('poles', line, [['2', '2-polig'], ['3', '3-polig'], ['4', '4-polig']], String(m.poles))) + bmkField(m.bmk, m.bmkExplicit);
+        const nz = m.neozed;
+        body =
+          field('Art', seg('mskind', line, [['lts', 'Lasttrennschalter'], ['neozed', 'Neozed-Lasttrennschalter']], nz ? 'neozed' : 'lts'), 'span2') +
+          field('Nennstrom', numSelect('current', MAIN_CURRENTS, m.ratedCurrent, 'A')) +
+          field('Polzahl', seg('poles', line, [['2', '2-polig'], ['3', '3-polig'], ['4', '4-polig']], String(m.poles))) +
+          (nz
+            ? field('Bauform', select('fsize', NEOZED_SIZES, nz.size ?? '')) +
+              field('Einsatz', seg('fclass', line, FUSE_CLASSES, nz.fuseClass ?? 'gG')) +
+              field('Einsatz Nennstrom', numSelect('fuse', FUSE_CURRENTS.filter((c) => c <= (nz.size ? FUSE_SIZE_MAX[nz.size] : 100)), nz.fuse, 'A', 'keine Angabe'))
+            : '') +
+          bmkField(m.bmk, m.bmkExplicit);
         break;
       }
       case 'spd': {
@@ -558,7 +582,7 @@ export class FormView {
             : field('Charakteristik', seg('char', line, CHARS, c.characteristic), 'span2') + field('Nennstrom', numSelect('current', LS_CURRENTS, c.ratedCurrent, 'A'))) +
           (c.kind === 'rcbo' ? field('Fehlerstrom', numSelect('residual', RESIDUALS, c.residualCurrent, 'mA')) + field('Typ', select('rcdtype', RCD_TYPES, c.rcdType)) : '') +
           field('Phase', seg('phase', line, phaseOptions(netOf(plan).phases, c), c.threePhase ? '3p' : (c.phases[0] ?? '')), 'span2') +
-          cableFields(c.cable) +
+          cableFields(c.cable, this.customCable === line) +
           field('Länge', input('length', c.length !== undefined ? n(c.length) : '', 'inputmode="decimal"') + '<em>m</em>') +
           field('Leistung', input('power', c.power !== undefined ? n(c.power / 1000) : '', 'inputmode="decimal"') + '<em>kW</em>') +
           field('Verlegeart', select('va', [['', `wie Plan (${plan.verlegeart})`], ...VERLEGEARTEN.map((v): [string, string] => [v, VA_LABEL[v]])], c.verlegeart ?? ''), true) +
@@ -594,6 +618,14 @@ export class FormView {
     const src = this.ctx.source();
     const plan = this.ctx.plan();
 
+    if (target.dataset.f === 'ctype' && (target as HTMLSelectElement).value === OTHER_CABLE) {
+      const form = target.closest<HTMLElement>('.fv-form');
+      this.customCable = Number(form?.dataset.line);
+      this.focusAfterRender = { line: this.customCable, f: 'ctype-x' };
+      this.render();
+      return;
+    }
+    if (target.dataset.f === 'ctype') this.customCable = undefined;
     if (target.dataset.sel === 'v') {
       this.openLine = undefined;
       this.ctx.select(Number((target as HTMLSelectElement).value));
@@ -648,7 +680,19 @@ export class FormView {
         break;
       }
       case 'main': {
-        const m: MainSwitch = { ...item.el, ratedCurrent: Number(v.current), poles: Number(v.poles), ...readBmk(v.bmk) } as MainSwitch;
+        const neozed = v.mskind === 'neozed';
+        const old = item.el;
+        const size = neozed ? (old.neozed ? v.fsize || undefined : 'D02') : undefined;
+        // Wechsel auf Neozed: Bemessungsstrom der Bauform, Einsatz bleibt offen
+        const rated = neozed && !old.neozed && size ? FUSE_SIZE_MAX[size] : Number(v.current);
+        const fuse = neozed && old.neozed ? parseNum(v.fuse ?? '') : undefined;
+        const m: MainSwitch = {
+          ...old,
+          ratedCurrent: rated,
+          poles: Number(v.poles),
+          neozed: neozed ? { size, ...(fuse !== undefined ? { fuseClass: v.fclass || 'gG', fuse } : {}) } : undefined,
+          ...readBmk(v.bmk),
+        } as MainSwitch;
         this.deferApply(replaceLine(src, line, mainSwitchLine(m)), line);
         break;
       }

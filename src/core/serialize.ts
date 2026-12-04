@@ -59,7 +59,13 @@ export function mainFuseLine(m: Omit<MainFuse, 'line'>): string {
 }
 
 export function mainSwitchLine(m: MainSwitch): string {
-  return ['hauptschalter', `${n(m.ratedCurrent)}A`, `${m.poles}p`, ...(m.bmkExplicit && m.bmk ? [m.bmk] : [])].join(' ');
+  const p = ['hauptschalter'];
+  if (m.neozed) p.push('neozed');
+  p.push(`${n(m.ratedCurrent)}A`, `${m.poles}p`);
+  if (m.neozed?.size) p.push(m.neozed.size);
+  if (m.neozed?.fuse !== undefined) p.push(m.neozed.fuseClass ?? 'gG', `${n(m.neozed.fuse)}A`);
+  if (m.bmkExplicit && m.bmk) p.push(m.bmk);
+  return p.join(' ');
 }
 
 /** `netz TT 1p erder 30Ω` */

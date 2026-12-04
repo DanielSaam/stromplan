@@ -113,10 +113,13 @@ export function devices(plan: Plan): Device[] {
   if (ms) {
     out.push({
       bmk: ms.bmk,
-      description: `Hauptschalter ${formatNumber(ms.ratedCurrent)} A ${ms.poles}-polig`,
-      te: ms.poles,
+      description: ms.neozed
+        ? `Neozed-Lasttrennschalter${ms.neozed.size ? ' ' + ms.neozed.size : ''} ${formatNumber(ms.ratedCurrent)} A ${ms.poles}-polig`
+        : `Hauptschalter ${formatNumber(ms.ratedCurrent)} A ${ms.poles}-polig`,
+      // Neozed-Lasttrennschalter: 27 mm je Pol (Richtwert)
+      te: ms.neozed ? ms.poles * 1.5 : ms.poles,
       label: 'Hauptschalter',
-      rating: `${formatNumber(ms.ratedCurrent)} A`,
+      rating: ms.neozed?.fuse !== undefined ? `${ms.neozed.fuseClass ?? 'gG'} ${formatNumber(ms.neozed.fuse)}A` : `${formatNumber(ms.ratedCurrent)} A`,
     });
   }
   if (mf && !fuseFirst) out.push(mainFuseDevice(mf));
@@ -167,6 +170,12 @@ export function billOfMaterials(plan: Plan): BomRow[] {
     const r = rows.get(d.description);
     if (r) r.count++;
     else rows.set(d.description, { count: 1, description: d.description, te: d.te });
+  }
+  // Sicherungseinsätze des Neozed-Lasttrennschalters (je Pol einer, ohne eigene Breite)
+  const nz = plan.mainSwitch?.neozed;
+  if (nz?.fuse !== undefined) {
+    const description = `Neozed-Sicherungseinsatz ${nz.fuseClass ?? 'gG'} ${formatNumber(nz.fuse)} A${nz.size ? ' ' + nz.size : ''}`;
+    rows.set(description, { count: plan.mainSwitch!.poles, description, te: 0 });
   }
   return [...rows.values()];
 }
