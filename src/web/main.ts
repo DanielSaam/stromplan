@@ -98,7 +98,7 @@ function update() {
   const text = source.value;
   store.update(currentId, text);
   updatePlanSwitch();
-  last = compile(text, { date: today() });
+  last = compile(text, { date: today(), link: planLink });
   const { plans, diagnostics, planSheets, sheets } = last;
   current = Math.min(current, plans.length - 1);
   const plan = plans[current];
@@ -272,6 +272,19 @@ planPick.addEventListener('click', (ev) => {
     update();
   } else selectPlan(Number(b.dataset.v));
 });
+
+/**
+ * Adresse, die diesen Plan (und bei mehreren Verteilern den Verteiler) in der App öffnet – für den
+ * QR-Code auf dem Beschriftungsstreifen. Die Kennung ist auf allen Geräten gleich, die den Plan über
+ * den Gitea-Abgleich haben; die Adresse ist die, unter der die App gerade läuft (nichts fest verdrahtet).
+ */
+function planLink(index: number): string | undefined {
+  if (!/^https?:$/.test(location.protocol) || !currentId) return undefined;
+  const u = new URL(location.pathname, location.origin);
+  u.searchParams.set('plan', currentId);
+  if (index > 0) u.searchParams.set('v', String(index + 1));
+  return u.href;
+}
 
 function selectPlan(index: number, refresh = true) {
   current = index;
@@ -684,6 +697,19 @@ $('plan-list').addEventListener('click', async (ev) => {
   }
 });
 
+// --- Plan über Link öffnen (QR-Code auf dem Beschriftungsstreifen) ---------------------------
+interface Linked {
+  id: string;
+  /** Verteiler im Projekt, ab 0 */
+  index: number;
+}
+function openLinked(l: Linked) {
+  if (plansDlg.open) plansDlg.close();
+  if (l.id !== currentId) openPlan(l.id);
+  if (l.index < (last?.plans.length ?? 0)) selectPlan(l.index);
+  setPane('plan');
+}
+
 // --- Abgleich über eigenen Gitea-Server (optional) ------------------------------------------
 // Jeder Plan liegt als eigene Datei im Repository (core/sync.ts). Abgeglichen wird beim Öffnen,
 // kurz nach Änderungen, alle 5 Minuten, beim Zurückkehren in die App und wenn wieder Netz da ist.
@@ -696,6 +722,8 @@ let syncAgain = false;
 let syncError = '';
 /** Zeitpunkt der letzten Änderung auf diesem Gerät: so lange wird der offene Plan nicht vom Server überschrieben */
 let lastLocalChange = 0;
+/** Plan aus einem QR-Code, der erst mit dem Abgleich auf dieses Gerät kommt */
+let pendingLink: Linked | null = null;
 
 store.onChange = () => {
   lastLocalChange = Date.now();
@@ -791,6 +819,12 @@ async function syncNow(): Promise<boolean> {
       }
       updatePlanSwitch();
       if (plansDlg.open) renderPlanList();
+    }
+    if (pendingLink) {
+      const l = pendingLink;
+      pendingLink = null;
+      if (store.has(l.id)) openLinked(l);
+      else toast('Der Plan aus dem QR-Code ist auch auf dem Server nicht zu finden.', false);
     }
     const now = new Date();
     showSync(changedMeanwhile ? 'offen' : 'ok', `Zuletzt abgeglichen ${now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}${r.fehlerhaft ? ` – ${r.fehlerhaft} Datei(en) auf dem Server nicht lesbar` : ''}`);
@@ -930,7 +964,32 @@ async function importShared() {
 document.body.dataset.view = '';
 setView(view);
 setPane('edit');
-openPlan(store.current() ?? store.create(example));
+// Aufruf über den QR-Code am Verteiler: ?plan=<Kennung>&v=<Verteiler, ab 1>
+const linked = ((): Linked | null => {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('plan');
+  if (!id) return null;
+  history.replaceState(null, '', location.pathname);
+  const v = Number(q.get('v') ?? '1');
+  return { id, index: Number.isInteger(v) && v > 0 ? v - 1 : 0 };
+})();
+if (linked && store.has(linked.id)) openLinked(linked);
+else {
+  openPlan(store.current() ?? store.create(example));
+  if (linked) {
+    if (linked.id in store.deletions()) toast('Der Plan aus dem QR-Code wurde gelöscht.', false);
+    else if (sync && navigator.onLine) {
+      pendingLink = linked;
+      toast('Plan aus dem QR-Code wird vom Server geholt …', false);
+    } else
+      toast(
+        sync
+          ? 'Der Plan aus dem QR-Code ist noch nicht auf diesem Gerät – kommt beim nächsten Abgleich (gerade offline).'
+          : 'Der Plan aus dem QR-Code ist nicht auf diesem Gerät. Mit „Abgleich…“ im Menü haben alle deine Geräte dieselben Pläne.',
+        false,
+      );
+  }
+}
 importShared();
 showSync(istOffen(kv) ? 'offen' : 'ok');
 if (sync) void syncNow();

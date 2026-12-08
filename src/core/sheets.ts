@@ -8,12 +8,18 @@ import { allCircuits, formatNumber, locationOf } from './model';
 import type { Circuit, Plan } from './model';
 import { netOf, netSummary } from './net';
 import { renderOverview } from './overview';
+import { qrPfad } from './qr';
 import { paginatePlan, renderPlan } from './render';
 import { sheet, Svg, SHEET_H, SHEET_MARGIN, SHEET_W, textWidth, TITLE_GAP, titleTop, UNITS_PER_MM, wrap } from './svg';
 
 export interface SheetOptions {
   /** Datum im Schriftfeld, falls im Plan keins angegeben ist */
   date?: string;
+  /**
+   * Adresse, unter der dieser Verteiler in der App geöffnet wird (Index im Projekt).
+   * Ist sie gesetzt, kommt auf das Blatt Beschriftungsstreifen ein QR-Code zum Ausschneiden.
+   */
+  link?: (planIndex: number) => string | undefined;
 }
 
 const FONT = 11;
@@ -121,7 +127,7 @@ const gap = (height: number): Block => ({ height, draw: () => undefined });
  * Verteilt Tabellenzeilen auf Blätter. Der Tabellenkopf wird auf jedem Folgeblatt wiederholt.
  * `after` sind Blöcke, die zusammen nach der Tabelle folgen (z.B. Summen) und nicht getrennt werden.
  */
-function paginate(table: { head: Block; rows: Block[] }, after: Block[]): Svg[] {
+function paginate(table: { head: Block; rows: Block[] }, after: Block[], afterMinY?: number): Svg[] {
   const pages: Svg[] = [];
   let s = new Svg();
   let y = TABLE_TOP;
@@ -144,6 +150,8 @@ function paginate(table: { head: Block; rows: Block[] }, after: Block[]): Svg[] 
     place(r);
   }
   const afterH = after.reduce((h, b) => h + b.height, 0);
+  // afterMinY: auf dem ersten Blatt ist bis dahin rechts etwas anderes gezeichnet
+  if (afterMinY !== undefined && !pages.length) y = Math.max(y, afterMinY);
   if (y + afterH > TABLE_BOTTOM) newPage();
   after.forEach(place);
   pages.push(s);
@@ -349,7 +357,47 @@ function scaleBlock(): Block {
   };
 }
 
-function labelPages(plan: Plan): Svg[] {
+/** Kantenlänge des QR-Codes in mm: aus 20–30 cm mit dem Handy sicher lesbar */
+export const QR_MM = 25;
+
+/**
+ * QR-Code zum Ausschneiden (z. B. für die Innenseite der Verteilertür): führt zum Plan in der App,
+ * damit man vor Ort den aktuellen Stand hat statt eines veralteten Ausdrucks.
+ * Steht auf dem ersten Streifenblatt rechts neben den Hutschienen (dort ist Platz frei).
+ */
+function qrLabel(link: string, plan: Plan): Block {
+  const q = qrPfad(link);
+  const quiet = mm(2.5);
+  // rechts bündig im freien Bereich neben den Hutschienen (mindestens 6 mm Abstand)
+  const w = Math.min(mm(48), RIGHT - LEFT - mm(STRIP.tePerRail * TE_MM + 6));
+  const x = RIGHT - w;
+  const side = Math.min(mm(QR_MM), w - 2 * quiet);
+  const inner = w - mm(4);
+  const name = [plan.project, plan.title].filter(Boolean).join(' – ') || 'Stromplan';
+  const nameLines = fitLines(name, inner, mm(2.4), 2);
+  const hint = fitLines('Mit dem Handy scannen: öffnet diesen Verteiler in Stromplan.', inner, mm(2), 3);
+  const url = fitLines(link.replace(/^https?:\/\//, '').replace(/([/?&])/g, '$1 '), inner, mm(1.6), 3).map((l) => l.replace(/ /g, ''));
+  const h = side + 2 * quiet + mm(6) + nameLines.length * mm(3) + mm(1) + hint.length * mm(2.6) + mm(1) + url.length * mm(2.1) + mm(1.5);
+  return {
+    height: h,
+    draw: (s, top) => {
+      s.raw(`<rect x="${x}" y="${top}" width="${w}" height="${h}" fill="none" stroke-width="0.6" stroke-dasharray="4 3"/>`);
+      const scale = Math.round((side / q.size) * 10000) / 10000;
+      s.raw(`<path transform="translate(${x + (w - side) / 2} ${top + quiet}) scale(${scale})" d="${q.d}" fill="#000" stroke="none" shape-rendering="crispEdges"/>`);
+      let y = top + side + 2 * quiet + mm(3);
+      const cx = x + mm(2);
+      s.text(cx, y, 'Aktueller Plan', { size: mm(3), bold: true });
+      y += mm(3);
+      for (const l of nameLines) s.text(cx, (y += mm(3)) - mm(0.6), l, { size: mm(2.4) });
+      y += mm(1);
+      for (const l of hint) s.text(cx, (y += mm(2.6)) - mm(0.5), l, { size: mm(2) });
+      y += mm(1);
+      for (const l of url) s.text(cx, (y += mm(2.1)) - mm(0.4), l, { size: mm(1.6) });
+    },
+  };
+}
+
+function labelPages(plan: Plan, link?: string): Svg[] {
   const rails = railLayout(plan, STRIP.tePerRail);
   const after: Block[] = [
     gap(mm(2)),
@@ -361,7 +409,11 @@ function labelPages(plan: Plan): Svg[] {
         'eine RCD-Gruppe bleibt auf einer Hutschiene, wenn sie hineinpasst. Breiten sind Richtwerte aus der Stückliste.',
     ),
   ];
-  return paginate({ head: gap(0), rows: rails.map(railBlock) }, after);
+  const qr = link ? qrLabel(link, plan) : undefined;
+  // Kontrollmaß und Hinweis reichen nach rechts: auf dem ersten Blatt erst unter dem QR-Code
+  const pages = paginate({ head: gap(0), rows: rails.map(railBlock) }, after, qr ? TABLE_TOP + qr.height + mm(2) : undefined);
+  qr?.draw(pages[0], TABLE_TOP);
+  return pages;
 }
 
 /** Stückliste über alle Verteiler, mit der Aufteilung je Verteiler (zum Bestellen). */
@@ -580,7 +632,7 @@ export function renderAllSheets(plans: Plan | Plan[], opts: SheetOptions = {}): 
     lists: [
       { kind: 'Stromkreisliste', pages: circuitPages(plan) },
       { kind: 'Stückliste', pages: bomPages(plan) },
-      { kind: 'Beschriftungsstreifen', label: 'Beschriftung', physical: true, pages: labelPages(plan) },
+      { kind: 'Beschriftungsstreifen', label: 'Beschriftung', physical: true, pages: labelPages(plan, opts.link?.(plan.index)) },
     ] as { kind: string; label?: string; physical?: boolean; pages: Svg[] }[],
   }));
   const totalBom = all.length > 1 ? totalBomPages(all) : [];

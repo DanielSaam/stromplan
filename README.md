@@ -314,6 +314,12 @@ tatsächlicher Größe gedruckt wird (Skalierung 100 %, nicht „An Seite anpass
 Die Breiten sind Richtwerte aus der Stückliste (`src/core/lists.ts`).
 Die Prüfmeldungen stehen nur auf dem Bildschirm.
 
+Rechts neben den Streifen steht ein **QR-Code** (25 mm, zum Ausschneiden, z. B. für die Innenseite der
+Verteilertür). Er führt zu `…/?plan=<Kennung>&v=<Verteiler>` unter der Adresse, unter der die App
+gerade läuft, und öffnet dort genau diesen Plan und Verteiler mit der Planansicht. Das klappt auf
+jedem Gerät, das den Plan hat, also mit dem Gitea-Abgleich auf allen eigenen Geräten; fehlt der Plan,
+holt die App ihn beim Abgleich oder sagt, dass er nicht da ist. Im CLI-Ausdruck gibt es keinen QR-Code.
+
 ## Unterwegs: Handy und Tablet
 
 Stromplan ist eine installierbare Web-App (PWA). Einmal mit Netz im Browser öffnen (Chrome auf
