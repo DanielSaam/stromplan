@@ -18,6 +18,7 @@
       <button id="btn-plans" type="button" class="plan-switch" title="Pläne im Gerät: wechseln, teilen, löschen" aria-haspopup="dialog">
         <span class="pn-name"></span><span class="pn-count"></span><span aria-hidden="true">▾</span>
       </button>
+      <button id="btn-sync" type="button" class="sync-status" title="Jetzt abgleichen" hidden>☁ <span></span></button>
       <div class="spacer"></div>
       <button id="btn-menu" type="button" class="menu-toggle" aria-expanded="false" aria-controls="toolbar-actions">☰ Menü</button>
       <div id="toolbar-actions" class="toolbar-actions">
@@ -26,6 +27,7 @@
         <label class="button" title=".strom-Datei als neuen Plan im Gerät öffnen">Öffnen…<input id="file-open" type="file" accept=".strom,.txt,text/plain" hidden /></label>
         <button id="btn-save" type="button" title="Plan als .strom-Datei herunterladen">Speichern</button>
         <button id="btn-share" type="button" title="Plan als .strom-Datei teilen (WhatsApp, Mail, Drive …)">Teilen</button>
+        <button id="btn-sync-setup" type="button" title="Pläne über den eigenen Gitea-Server zwischen Geräten abgleichen">Abgleich…</button>
         <details class="menu" id="menu-export">
           <summary class="button">Exportieren ▾</summary>
           <div class="menu-list" role="menu">
@@ -161,10 +163,53 @@ nach "UV OG"   Abgang versorgt diesen Verteiler
         <button type="button" id="pl-example">Beispiel</button>
       </div>
       <ul id="plan-list" class="plan-list"></ul>
-      <p class="plans-note">
+      <p class="plans-note" id="plans-note">
         Die Pläne liegen nur in diesem Browser auf diesem Gerät. Zum Sichern oder Weitergeben „Teilen“ oder „Speichern“
-        nutzen.
+        nutzen, oder den <button type="button" class="link" id="pl-sync">Abgleich über eigenen Gitea-Server</button> einrichten.
       </p>
+    </dialog>
+    <dialog id="dlg-sync" class="dialog sync-dialog" aria-labelledby="dlg-sync-title">
+      <div class="plans-head">
+        <h2 id="dlg-sync-title">Abgleich über eigenen Gitea-Server</h2>
+        <button type="button" id="sy-close" class="icon" aria-label="Schließen" title="Schließen">✕</button>
+      </div>
+      <p class="hinweis">
+        Optional, damit Handy und PC dieselben Pläne haben: Stromplan legt jeden Plan als Datei in einem <b>privaten</b>
+        Repository auf deinem Gitea ab (im gewählten Ordner, unter <code>plaene/</code>). Jede Person nutzt ihren eigenen Server
+        bzw. ihr eigenes Repo. Ohne Eintrag bleiben die Pläne nur auf diesem Gerät.
+      </p>
+      <form id="sync-form" class="sync-form" autocomplete="off">
+        <label class="field"><span>Server-Adresse</span><input id="s-url" type="url" placeholder="https://gitea.example.org" inputmode="url" /></label>
+        <div class="sync-row">
+          <label class="field"><span>Repository (besitzer/name)</span><input id="s-repo" type="text" placeholder="max/sync" autocapitalize="off" spellcheck="false" /></label>
+          <label class="field"><span>Ordner</span><input id="s-ordner" type="text" placeholder="stromplan" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <label class="field"><span>Zugriffstoken</span><input id="s-token" type="password" placeholder="Token aus Gitea" autocomplete="off" /></label>
+        <p id="sync-meldung" class="sync-meldung" role="status"></p>
+        <div class="dialog-buttons">
+          <button type="button" id="btn-sync-aus" hidden>Abgleich ausschalten</button>
+          <button type="submit" class="primary">Verbinden &amp; abgleichen</button>
+        </div>
+      </form>
+      <details class="hinweis anleitung">
+        <summary>Anleitung: Repo, Token und Server einrichten</summary>
+        <ol>
+          <li>In Gitea ein neues, <b>privates</b> Repository anlegen (z. B. <code>sync</code>), gern leer. Ein Repo, das schon
+            andere Apps (z. B. Arbeitstag) nutzen, geht auch: Stromplan schreibt nur in seinen Ordner.</li>
+          <li>Gitea → Profilbild → <b>Einstellungen → Anwendungen → Token generieren</b>. Berechtigung
+            <b>repository: Lesen und Schreiben</b>, sonst nichts. Token kopieren und oben eintragen.</li>
+          <li>Der Server muss Anfragen von dieser Seite erlauben (CORS). Einmalig in der <code>app.ini</code> von Gitea:
+            <pre>[cors]
+ENABLED = true
+ALLOW_DOMAIN = <span class="origin"></span>
+METHODS = GET,HEAD,POST,PUT,OPTIONS
+HEADERS = Content-Type,User-Agent,Authorization</pre>
+            danach Gitea neu starten.</li>
+        </ol>
+        <p>Das Token bleibt nur in diesem Browser und steht nie in einem Plan oder einer geteilten Datei. Bei gleichzeitigen
+          Änderungen am selben Plan auf zwei Geräten gilt die zuletzt gemachte Änderung; gelöschte Pläne bleiben auf allen
+          Geräten gelöscht.</p>
+      </details>
     </dialog>
     <dialog id="dlg-confirm" class="dialog" aria-labelledby="dlg-confirm-title">
       <form method="dialog">

@@ -1331,3 +1331,100 @@ button.link.danger {
     display: none !important;
   }
 }
+
+/* --- Abgleich über eigenen Gitea-Server ------------------------------------------------- */
+.sync-status {
+  white-space: nowrap;
+  flex: none;
+}
+.sync-status.ok {
+  color: #2e7d32;
+}
+.sync-status.offen {
+  color: var(--warnung);
+}
+.sync-status.fehler {
+  color: var(--fehler);
+  border-color: var(--fehler);
+}
+.sync-status.laeuft span {
+  animation: sync-blinken 1s infinite;
+}
+@keyframes sync-blinken {
+  50% {
+    opacity: 0.3;
+  }
+}
+.sync-dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  padding: 14px 16px;
+}
+.sync-dialog .hinweis {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sync-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+}
+.sync-form .field span {
+  color: var(--muted);
+}
+.sync-form input {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.sync-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sync-row .field:last-child {
+  flex: 0 1 140px;
+}
+.sync-meldung {
+  font-size: 13px;
+  margin: 0 0 10px;
+  min-height: 1em;
+}
+.sync-meldung.fehler {
+  color: var(--fehler);
+}
+.sync-meldung.ok {
+  color: #2e7d32;
+}
+.anleitung summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 12px;
+}
+.anleitung ol {
+  padding-left: 20px;
+}
+.anleitung pre {
+  background: #eceef2;
+  padding: 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 12px;
+}
+.plans-note button.link {
+  font-size: 12px;
+}
+@media screen and (max-width: 520px) {
+  .sync-status span {
+    display: none;
+  }
+}

@@ -4,6 +4,7 @@
 // Schlüssel:  stromplan.plans        Liste (JSON, PlanMeta[])
 //             stromplan.plan.<id>    Text eines Plans
 //             stromplan.current      zuletzt geöffneter Plan
+//             stromplan.geloescht    Löschvermerke {id: Zeitpunkt} für den Abgleich
 // Älterer Stand (ein Speicherplatz) unter stromplan.source wird beim ersten Start übernommen
 // und als Sicherung liegen gelassen.
 
@@ -32,10 +33,14 @@ export interface PlanInfo {
 const LIST_KEY = 'stromplan.plans';
 const CURRENT_KEY = 'stromplan.current';
 const LEGACY_KEY = 'stromplan.source';
+const DELETED_KEY = 'stromplan.geloescht';
 const textKey = (id: string) => `stromplan.plan.${id}`;
 
 export class PlanStore {
   private plans: PlanMeta[] = [];
+  private deleted: Record<string, number> = {};
+  /** Wird bei jeder Änderung von hier aus aufgerufen (nicht bei Übernahmen vom Server) */
+  onChange?: () => void;
 
   constructor(
     private readonly storage: KeyValueStore,
@@ -43,6 +48,12 @@ export class PlanStore {
     private readonly describe: (text: string) => PlanInfo,
     private readonly now: () => number = Date.now,
   ) {
+    try {
+      const d = JSON.parse(this.read(DELETED_KEY) ?? '{}');
+      if (d && typeof d === 'object' && !Array.isArray(d)) this.deleted = d;
+    } catch {
+      /* ohne Löschvermerke weiterarbeiten */
+    }
     const raw = this.read(LIST_KEY);
     if (raw !== null) {
       try {
@@ -90,11 +101,13 @@ export class PlanStore {
   }
 
   create(text: string): string {
-    let id = this.now().toString(36);
-    while (this.has(id)) id += 'x';
+    // Zufallsanteil: Pläne verschiedener Geräte dürfen beim Abgleich nicht dieselbe Kennung bekommen
+    let id = this.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    while (this.has(id) || id in this.deleted) id += 'x';
     this.plans.push({ id, ...this.describe(text), updated: this.now() });
     this.write(textKey(id), text);
     this.persist();
+    this.onChange?.();
     return id;
   }
 
@@ -107,17 +120,50 @@ export class PlanStore {
     Object.assign(meta, this.describe(text), { updated: this.now() });
     if (meta.site === undefined) delete meta.site;
     this.persist();
+    this.onChange?.();
   }
 
   remove(id: string) {
+    if (!this.has(id)) return;
+    this.drop(id, this.now());
+    this.onChange?.();
+  }
+
+  /** Löschvermerke: Kennung → Zeitpunkt der Löschung */
+  deletions(): Record<string, number> {
+    return { ...this.deleted };
+  }
+
+  /** Stand vom Server übernehmen (Abgleich): Text und Änderungszeit wie dort */
+  applyRemote(id: string, text: string, updated: number) {
+    let meta = this.meta(id);
+    if (!meta) {
+      meta = { id, name: '', updated };
+      this.plans.push(meta);
+    }
+    this.write(textKey(id), text);
+    Object.assign(meta, this.describe(text), { updated });
+    if (meta.site === undefined) delete meta.site;
+    delete this.deleted[id];
+    this.persist();
+  }
+
+  /** Löschung vom Server übernehmen (Abgleich) */
+  applyRemoteDelete(id: string, deleted: number) {
+    this.drop(id, deleted);
+  }
+
+  private drop(id: string, when: number) {
     this.plans = this.plans.filter((p) => p.id !== id);
     this.storage.removeItem(textKey(id));
     if (this.read(CURRENT_KEY) === id) this.storage.removeItem(CURRENT_KEY);
+    this.deleted[id] = when;
     this.persist();
   }
 
   private persist() {
     this.write(LIST_KEY, JSON.stringify(this.plans));
+    this.write(DELETED_KEY, JSON.stringify(this.deleted));
   }
 
   // localStorage kann gesperrt oder voll sein: dann ohne Speicher weiterarbeiten

@@ -28,6 +28,15 @@ Plänen, teilt oder löscht sie (mit Rückfrage). „Neu“, „Beispiel laden�
 immer einen **neuen** Plan an, ersetzen also nichts; eine schon vorhandene gleiche Datei wird
 nur geöffnet. Der Name in der Liste ergibt sich aus Projekt und Verteiler.
 
+**Abgleich zwischen Geräten (optional):** Unter „Abgleich…“ trägt jede Person ihren eigenen
+Gitea-Server, ein privates Repository und ein Zugriffstoken ein (bleibt nur im Browser). Jeder
+Plan liegt dann als `<ordner>/plaene/<id>.json` im Repo (Ordner standardmäßig `stromplan`, damit
+sich ein Repo mit anderen Apps teilen lässt). Abgeglichen wird beim Öffnen, kurz nach Änderungen,
+alle 5 Minuten und sobald wieder Netz da ist; die Wolke oben zeigt den Stand und gleicht auf
+Tippen sofort ab. Pro Plan gilt die jüngste Änderung, gelöschte Pläne bleiben über einen
+Löschvermerk auf allen Geräten gelöscht. Der Server muss CORS für die Adresse der App erlauben
+(Anleitung im Dialog). Logik: `src/core/sync.ts`, Anbindung: `src/web/abgleich.ts`.
+
 **Teilen** gibt den Plan als `.strom`-Datei über das Teilen-Menü des Geräts weiter (WhatsApp,
 Mail, Drive …). Chrome lässt beim Teilen nur bekannte Endungen zu, daher heißt die Datei
 `….strom.txt`; „Öffnen…“ liest sie genauso. Kann der Browser keine Dateien teilen (z. B. Firefox
@@ -346,7 +355,8 @@ testet, baut und veröffentlicht bei jedem Push auf `main` nach **https://daniel
 und läuft deshalb unverändert unter dem Unterpfad, inklusive Offline-Betrieb und Installation.
 
 Jede Adresse hat ihren eigenen Browserspeicher: Ein Plan in der App von GitHub Pages ist in der
-App vom eigenen Server nicht zu sehen (und umgekehrt). Austausch über „Speichern“/„Öffnen“.
+App vom eigenen Server nicht zu sehen (und umgekehrt). Austausch über „Speichern“/„Öffnen“
+oder den Abgleich über Gitea.
 
 ### Gitea als Spiegel
 

@@ -5,6 +5,8 @@ import type { CompileResult, Diagnostic, EditResult } from '../core/index';
 import { FormView } from './form';
 import { remembered } from './person';
 import { fileBaseName, PlanStore, planName, type KeyValueStore } from './store';
+import { abgleichen, KonfliktFehler, ORDNER_STD, ordnerVon, pruefeGitea, speicherFuer, type PlanSatz, type SyncEinstellung } from '../core/sync';
+import { istOffen, ladeSync, planSyncApp, setzeOffen, speichereSync, vergissStand, vorschlagAusAnderenApps } from './abgleich';
 
 const VIEW_KEY = 'stromplan.view';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -44,7 +46,8 @@ function browserStorage(): KeyValueStore {
   const m = new Map<string, string>();
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) };
 }
-const store = new PlanStore(browserStorage(), (text) => {
+const kv = browserStorage();
+const store = new PlanStore(kv, (text) => {
   const { plan, plans } = parse(text);
   const name = planName(plan.project, plans.length > 1 ? `${plans.length} Verteiler` : plan.title);
   return { name, ...(plan.site ? { site: plan.site } : {}) };
@@ -226,6 +229,7 @@ source.addEventListener('input', () => {
   lastTyping = now;
   clearTimeout(timer);
   timer = window.setTimeout(() => {
+    timer = undefined;
     committed = source.value;
     update();
   }, 120);
@@ -680,6 +684,231 @@ $('plan-list').addEventListener('click', async (ev) => {
   }
 });
 
+// --- Abgleich über eigenen Gitea-Server (optional) ------------------------------------------
+// Jeder Plan liegt als eigene Datei im Repository (core/sync.ts). Abgeglichen wird beim Öffnen,
+// kurz nach Änderungen, alle 5 Minuten, beim Zurückkehren in die App und wenn wieder Netz da ist.
+let sync: SyncEinstellung | null = ladeSync(kv);
+const syncBtn = $<HTMLButtonElement>('btn-sync');
+const syncDlg = $<HTMLDialogElement>('dlg-sync');
+let syncTimer = 0;
+let syncRunning = false;
+let syncAgain = false;
+let syncError = '';
+/** Zeitpunkt der letzten Änderung auf diesem Gerät: so lange wird der offene Plan nicht vom Server überschrieben */
+let lastLocalChange = 0;
+
+store.onChange = () => {
+  lastLocalChange = Date.now();
+  if (!sync) return;
+  setzeOffen(kv, true);
+  planSync(5000);
+};
+
+type SyncState = 'ok' | 'offen' | 'laeuft' | 'fehler';
+function showSync(state: SyncState, title?: string) {
+  syncBtn.hidden = !sync;
+  syncBtn.className = `sync-status ${state}`;
+  const texts: Record<SyncState, string> = { ok: 'synchron', offen: 'nicht synchron', laeuft: 'gleiche ab …', fehler: 'Fehler' };
+  syncBtn.querySelector('span')!.textContent = texts[state];
+  syncBtn.title = title ?? (state === 'fehler' ? `Abgleich fehlgeschlagen: ${syncError}` : 'Jetzt abgleichen');
+  $('plans-note').firstChild!.textContent = sync
+    ? 'Die Pläne werden mit deinem Gitea-Server abgeglichen. Einstellungen unter '
+    : 'Die Pläne liegen nur in diesem Browser auf diesem Gerät. Zum Sichern oder Weitergeben „Teilen“ oder „Speichern“ nutzen, oder den ';
+  $('pl-sync').textContent = sync ? 'Abgleich' : 'Abgleich über eigenen Gitea-Server';
+  $('pl-sync').nextSibling!.textContent = sync ? '.' : ' einrichten.';
+}
+
+function planSync(ms = 3000) {
+  if (!sync) return;
+  clearTimeout(syncTimer);
+  if (!syncRunning) showSync('offen');
+  syncTimer = window.setTimeout(() => void syncNow(), ms);
+}
+
+/** Vom Server Geholtes im Editor nachziehen, falls es den offenen Plan betrifft */
+function afterRemote(satz: PlanSatz) {
+  if (satz.id !== currentId) return;
+  if (satz.text === undefined) {
+    currentId = '';
+    openPlan(store.current() ?? store.create(newPlan()));
+    toast('Der geöffnete Plan wurde auf einem anderen Gerät gelöscht', false);
+    return;
+  }
+  const text = store.text(satz.id) ?? '';
+  if (text === source.value) return;
+  const pos = source.selectionStart;
+  pushHistory(source.value);
+  source.value = committed = text;
+  if (document.activeElement === source) source.setSelectionRange(pos, pos);
+  update();
+  toast('Plan wurde auf einem anderen Gerät geändert und übernommen', true);
+}
+
+async function syncNow(): Promise<boolean> {
+  if (!sync) return false;
+  clearTimeout(syncTimer);
+  if (syncRunning) {
+    syncAgain = true;
+    return false;
+  }
+  if (!navigator.onLine) {
+    showSync(istOffen(kv) ? 'offen' : 'ok', 'Offline – wird nachgeholt, sobald wieder Netz da ist');
+    return false;
+  }
+  // Noch nicht gespeichertes Tippen zuerst übernehmen
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+    committed = source.value;
+    update();
+  }
+  syncRunning = true;
+  showSync('laeuft');
+  const changeBefore = lastLocalChange;
+  try {
+    const app = planSyncApp(store, kv, sync, {
+      // Das unveränderte Beispiel (legt jedes Gerät beim ersten Start an) und eine unberührte leere Vorlage nicht hochladen
+      ausnehmen: (text) => text === example || text === newPlan(),
+      uebernimm: (satz) => {
+        // Am offenen Plan wird gerade gearbeitet: beim nächsten Abgleich
+        if (satz.id === currentId && (Date.now() - lastLocalChange < 5000 || Date.now() - lastTyping < 5000 || timer !== undefined)) {
+          syncAgain = true;
+          return false;
+        }
+        queueMicrotask(() => afterRemote(satz));
+        return true;
+      },
+    });
+    const r = await abgleichen(speicherFuer(sync), app);
+    const changedMeanwhile = lastLocalChange !== changeBefore;
+    setzeOffen(kv, changedMeanwhile);
+    syncError = '';
+    if (r.geholt) {
+      // Neues Gerät: statt des automatisch angelegten Beispiels den zuletzt geänderten Plan vom Server zeigen
+      if (source.value === example && undoStack.length === 0) {
+        const other = store.list().find((p) => store.text(p.id) !== example);
+        if (other) openPlan(other.id);
+      }
+      updatePlanSwitch();
+      if (plansDlg.open) renderPlanList();
+    }
+    const now = new Date();
+    showSync(changedMeanwhile ? 'offen' : 'ok', `Zuletzt abgeglichen ${now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}${r.fehlerhaft ? ` – ${r.fehlerhaft} Datei(en) auf dem Server nicht lesbar` : ''}`);
+    if (changedMeanwhile) syncAgain = true;
+    return true;
+  } catch (e) {
+    syncError = e instanceof KonfliktFehler ? 'Andere Geräte schreiben gerade gleichzeitig – später erneut.' : (e as Error).message;
+    showSync('fehler');
+    return false;
+  } finally {
+    syncRunning = false;
+    if (syncAgain) {
+      syncAgain = false;
+      planSync(5000);
+    }
+  }
+}
+
+syncBtn.addEventListener('click', async () => {
+  const ok = await syncNow();
+  if (ok) toast('Abgleich fertig', false);
+  else if (syncError) toast(`Abgleich fehlgeschlagen: ${syncError}`, false);
+});
+window.addEventListener('online', () => planSync(500));
+// Alle 5 Minuten nachsehen, solange die App sichtbar ist (z. B. Änderungen vom PC)
+setInterval(() => {
+  if (document.visibilityState === 'visible') void syncNow();
+}, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!sync) return;
+  if (document.visibilityState === 'visible') void syncNow();
+  // Beim Wegwischen der App noch schnell hochladen
+  else if (istOffen(kv)) void syncNow();
+});
+
+// Einstellungen
+const sUrl = $<HTMLInputElement>('s-url');
+const sRepo = $<HTMLInputElement>('s-repo');
+const sOrdner = $<HTMLInputElement>('s-ordner');
+const sToken = $<HTMLInputElement>('s-token');
+const sMsg = $('sync-meldung');
+syncDlg.querySelector('.anleitung .origin')!.textContent = location.origin;
+
+function showSyncDialog() {
+  setMenu(false);
+  if (plansDlg.open) plansDlg.close();
+  const suggestion = sync ? null : vorschlagAusAnderenApps(kv);
+  const e = sync ?? suggestion?.e;
+  sUrl.value = e?.url ?? '';
+  sRepo.value = e?.repo ?? '';
+  sOrdner.value = e ? ordnerVon(e) : ORDNER_STD;
+  sToken.value = e?.token ?? '';
+  $('btn-sync-aus').hidden = !sync;
+  sMsg.className = 'sync-meldung';
+  sMsg.textContent = sync
+    ? syncError
+      ? `Letzter Abgleich fehlgeschlagen: ${syncError}`
+      : 'Abgleich ist eingerichtet.'
+    : suggestion
+      ? `Angaben aus ${suggestion.app} übernommen. Stromplan nutzt darin den eigenen Ordner – einfach „Verbinden“ tippen.`
+      : '';
+  syncDlg.showModal();
+}
+$('btn-sync-setup').addEventListener('click', showSyncDialog);
+$('pl-sync').addEventListener('click', showSyncDialog);
+$('sy-close').addEventListener('click', () => syncDlg.close());
+syncDlg.addEventListener('click', (ev) => {
+  if (ev.target === syncDlg) syncDlg.close();
+});
+
+$<HTMLFormElement>('sync-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const neu: SyncEinstellung = {
+    typ: 'gitea',
+    url: sUrl.value.trim(),
+    repo: sRepo.value.trim(),
+    ordner: sOrdner.value.trim() || ORDNER_STD,
+    token: sToken.value.trim(),
+  };
+  sMsg.className = 'sync-meldung';
+  const problem = pruefeGitea(neu);
+  if (problem) {
+    sMsg.classList.add('fehler');
+    sMsg.textContent = problem;
+    return;
+  }
+  const old = sync;
+  sync = neu;
+  sMsg.textContent = 'Verbinde …';
+  const ok = await syncNow();
+  if (ok) {
+    speichereSync(kv, neu);
+    sMsg.classList.add('ok');
+    const n = store.list().length;
+    sMsg.textContent = `Verbunden, ${n === 1 ? '1 Plan' : `${n} Pläne`} abgeglichen.`;
+    $('btn-sync-aus').hidden = false;
+  } else {
+    sync = old;
+    if (old) showSync('fehler');
+    else syncBtn.hidden = true;
+    sMsg.classList.add('fehler');
+    sMsg.textContent = `Nicht gespeichert: ${syncError || 'Abgleich nicht möglich.'}`;
+    syncError = '';
+  }
+});
+
+$('btn-sync-aus').addEventListener('click', () => {
+  sync = null;
+  speichereSync(kv, null);
+  vergissStand(kv);
+  setzeOffen(kv, false);
+  clearTimeout(syncTimer);
+  showSync('ok');
+  $('btn-sync-aus').hidden = true;
+  sMsg.className = 'sync-meldung';
+  sMsg.textContent = 'Abgleich ausgeschaltet. Die Pläne bleiben auf diesem Gerät und auf dem Server.';
+});
+
 // --- Von anderen Apps geteilte Datei empfangen ---------------------------------------------
 // Als installierte App erscheint Stromplan im Teilen-Menü von Android. Der Service Worker legt
 // die Datei ab und leitet auf ?geteilt weiter; hier wird sie als neuer Plan geöffnet.
@@ -703,6 +932,8 @@ setView(view);
 setPane('edit');
 openPlan(store.current() ?? store.create(example));
 importShared();
+showSync(istOffen(kv) ? 'offen' : 'ok');
+if (sync) void syncNow();
 
 // --- Offline-Betrieb ---------------------------------------------------------------------
 // Der Service Worker (sw.js, beim Build erzeugt) speichert die App im Gerät. Der Plan selbst
